@@ -1,0 +1,2886 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>เช็คลิสต์รายการขาย — ร้านวัยรุ่นสร้างตัว (v6 พร้อมใช้งาน)</title>
+  <!-- Tailwind CSS 3.4.17 -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <!-- Chart.js 4.4.1 สำหรับกราฟกำไร/ขาดทุน -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- QRCode.js สำหรับวาด PromptPay QR Code แบบออฟไลน์ในเบราว์เซอร์ -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@300;400;500;600;700&display=swap');
+    :root {
+      font-family: 'Noto Sans Thai', 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    body {
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    .tab-btn-active {
+      background-color: #059669;
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(5, 150, 105, 0.25);
+    }
+    .check-row {
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .check-row.is-checked {
+      background-color: #f0fdf4;
+      border-color: #a7f3d0;
+    }
+    .check-row.is-checked .item-title {
+      text-decoration: line-through;
+      color: #475569;
+    }
+    .tts-speaking {
+      animation: ttsPulse 1.1s infinite ease-in-out;
+      background-color: #fef3c7 !important;
+      color: #92400e !important;
+      border-color: #f59e0b !important;
+    }
+    @keyframes ttsPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* แถบเลื่อนสต็อกนำเข้า/นำออก แบบสัมผัสได้ง่ายบนมือถือ */
+    input[type="range"].stock-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 12px;
+      border-radius: 9999px;
+      outline: none;
+      cursor: pointer;
+      touch-action: pan-y;
+    }
+    input[type="range"].stock-slider-in {
+      background: linear-gradient(90deg, #a7f3d0, #059669);
+    }
+    input[type="range"].stock-slider-out {
+      background: linear-gradient(90deg, #fecdd3, #e11d48);
+    }
+    input[type="range"].stock-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 3px solid currentColor;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"].stock-slider-in::-webkit-slider-thumb { color: #059669; }
+    input[type="range"].stock-slider-out::-webkit-slider-thumb { color: #e11d48; }
+    input[type="range"].stock-slider::-webkit-slider-thumb:active { transform: scale(1.15); }
+    input[type="range"].stock-slider::-moz-range-thumb {
+      width: 28px;
+      height: 28px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 3px solid currentColor;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+    }
+    input[type="range"].stock-slider-in::-moz-range-thumb { color: #059669; }
+    input[type="range"].stock-slider-out::-moz-range-thumb { color: #e11d48; }
+
+    /* จัดกึ่งกลาง QR Code */
+    #qrCanvasWrap canvas, #qrCanvasWrap img,
+    #fullQrCanvasWrap canvas, #fullQrCanvasWrap img {
+      margin: 0 auto;
+      border-radius: 12px;
+      max-width: 100%;
+      height: auto !important;
+    }
+
+    @media print {
+      body { background: #ffffff !important; }
+      .no-print { display: none !important; }
+      .print-card {
+        box-shadow: none !important;
+        border: 1px solid #cbd5e1 !important;
+        break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased pb-16">
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-[80] flex flex-col gap-2 max-w-xs w-full pointer-events-none no-print"></div>
+
+  <!-- Fullscreen QR Modal สำหรับให้ลูกค้าสแกนหน้าร้าน -->
+  <div id="fullQrModal" class="fixed inset-0 z-[75] hidden items-center justify-center bg-slate-950/90 backdrop-blur-sm p-4 no-print">
+    <div class="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 text-center space-y-4 border-4 border-emerald-500">
+      <div class="flex items-center justify-between">
+        <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">PromptPay พร้อมเพย์</span>
+        <button id="closeFullQrBtn" type="button" class="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition" aria-label="ปิด QR เต็มหน้าจอ">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div>
+        <h3 class="text-base font-bold text-slate-900">ร้านวัยรุ่นสร้างตัว</h3>
+        <p id="fullQrNote" class="text-xs text-slate-500 mt-0.5">สแกนเพื่อชำระเงิน</p>
+      </div>
+      <div id="fullQrCanvasWrap" class="p-4 bg-white rounded-2xl border-2 border-slate-200 inline-block"></div>
+      <div>
+        <div class="text-xs text-slate-500">ยอดชำระ</div>
+        <div id="fullQrAmountText" class="text-3xl font-extrabold text-emerald-700">0.00 ฿</div>
+        <div id="fullQrTargetText" class="text-xs text-slate-500 mt-1">พร้อมเพย์: -</div>
+      </div>
+      <button id="fullQrTtsBtn" type="button" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm transition">🔊 อ่านยอดเงินให้ลูกค้าฟัง</button>
+    </div>
+  </div>
+
+  <!-- Add Item Modal -->
+  <div id="addModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-5 border border-slate-200">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-bold text-slate-900">เพิ่มรายการเช็คลิสต์ใหม่</h3>
+        <button id="closeAddModalBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition" aria-label="ปิดหน้าต่าง">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="addItemForm" class="space-y-3">
+        <div>
+          <label for="newTitle" class="block text-xs font-semibold text-slate-700 mb-1">ชื่อรายการ *</label>
+          <input id="newTitle" type="text" required placeholder="เช่น น้ำแข็งหลอด 2 กระสอบ" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <div>
+          <label for="newDetail" class="block text-xs font-semibold text-slate-700 mb-1">รายละเอียด / หมายเหตุ</label>
+          <input id="newDetail" type="text" placeholder="เช่น ซื้อเพิ่มช่วงเย็น / ลูกค้าประจำ" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="newAmount" class="block text-xs font-semibold text-slate-700 mb-1">จำนวนเงิน (บาท)</label>
+            <input id="newAmount" type="number" min="0" step="1" placeholder="0" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+          <div>
+            <label for="newTab" class="block text-xs font-semibold text-slate-700 mb-1">หมวดหมู่ (แท็บ)</label>
+            <select id="newTab" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+              <option value="dec5">ขาย &amp; สต็อก (5 ธ.ค. 69)</option>
+              <option value="daily810">บิลขายรายวัน (8–10 ธ.ค.)</option>
+              <option value="debts">ลูกค้าค้างชำระ</option>
+              <option value="template">เช็กลิสต์ประจำวัน</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label for="newProfileSelect" class="block text-xs font-semibold text-slate-700 mb-1">ผูกโปรไฟล์ที่เกี่ยวข้อง</label>
+          <select id="newProfileSelect" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"></select>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="cancelAddBtn" type="button" class="px-4 py-2 rounded-xl text-sm font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition">ยกเลิก</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow transition">บันทึกรายการ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Profile Modal -->
+  <div id="profileModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col border border-slate-200 overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+        <div>
+          <h3 id="profileModalTitle" class="text-base font-bold text-slate-900">จัดการโปรไฟล์ &amp; ผูกข้อมูล</h3>
+          <p id="profileModalSub" class="text-xs text-slate-500 mt-0.5">เลือกโปรไฟล์ที่มีอยู่ หรือเพิ่มโปรไฟล์ใหม่พร้อมรูปภาพ</p>
+        </div>
+        <button id="closeProfileModalBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition" aria-label="ปิดหน้าต่างโปรไฟล์">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4 flex-1">
+        <div>
+          <div class="text-xs font-semibold text-slate-700 mb-2">โปรไฟล์ทั้งหมด (กดเลือกเพื่อผูก/สลับ หรือกด 🔊 เพื่ออ่านออกเสียง)</div>
+          <div id="profileListContainer" class="space-y-2"></div>
+        </div>
+        <form id="addProfileForm" class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
+          <div class="text-xs font-bold text-slate-800">+ เพิ่มโปรไฟล์ใหม่</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="profName" class="block text-[11px] font-semibold text-slate-600 mb-1">ชื่อโปรไฟล์ *</label>
+              <input id="profName" type="text" required placeholder="เช่น ร้านวัยรุ่นสร้างตัว สาขา 2" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+            <div>
+              <label for="profRole" class="block text-[11px] font-semibold text-slate-600 mb-1">บทบาท / ประเภท</label>
+              <select id="profRole" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <option value="ร้านค้า / สาขา">ร้านค้า / สาขา</option>
+                <option value="ผู้ดูแล / พนักงาน">ผู้ดูแล / พนักงาน</option>
+                <option value="ลูกค้าประจำ">ลูกค้าประจำ</option>
+                <option value="ซัพพลายเออร์">ซัพพลายเออร์</option>
+                <option value="บัญชี / การเงิน">บัญชี / การเงิน</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="profNote" class="block text-[11px] font-semibold text-slate-600 mb-1">รายละเอียด / เบอร์โทร / พิกัด</label>
+              <input id="profNote" type="text" placeholder="เช่น โทร 061-345-1173 / นาทวี" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+            <div>
+              <label for="profColor" class="block text-[11px] font-semibold text-slate-600 mb-1">สีประจำโปรไฟล์</label>
+              <select id="profColor" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <option value="emerald">เขียว (Emerald)</option>
+                <option value="indigo">น้ำเงินคราม (Indigo)</option>
+                <option value="amber">ทองอำพัน (Amber)</option>
+                <option value="rose">ชมพูแดง (Rose)</option>
+                <option value="sky">ฟ้า (Sky)</option>
+              </select>
+            </div>
+          </div>
+          <div class="space-y-1.5">
+            <label for="profAvatarFile" class="block text-[11px] font-semibold text-slate-600">อัปโหลดรูปโปรไฟล์ (ไม่บังคับ)</label>
+            <input id="profAvatarFile" type="file" accept="image/*" class="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-100 file:text-emerald-800 hover:file:bg-emerald-200" />
+            <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+              <input id="compressProfImgToggle" type="checkbox" checked class="accent-emerald-600 rounded" />
+              <span>บีบอัดรูปอัตโนมัติ (ประหยัดพื้นที่ localStorage)</span>
+            </label>
+          </div>
+          <div class="flex justify-end">
+            <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm">บันทึกโปรไฟล์ใหม่</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Attachment / File Data Modal -->
+  <div id="fileModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col border border-slate-200 overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+        <div class="min-w-0">
+          <h3 id="fileModalTitle" class="text-base font-bold text-slate-900 truncate">ไฟล์ข้อมูลแนบ</h3>
+          <p id="fileModalSub" class="text-xs text-slate-500 mt-0.5 truncate">อัปโหลดไฟล์ หรือเพิ่มลิงก์ Google Drive</p>
+        </div>
+        <button id="closeFileModalBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition shrink-0" aria-label="ปิดหน้าต่างไฟล์">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4 flex-1">
+        <!-- แถบแสดงการใช้พื้นที่ localStorage -->
+        <div class="bg-slate-50 rounded-xl p-3 border border-slate-200">
+          <div class="flex items-center justify-between text-[11px] font-semibold text-slate-600 mb-1">
+            <span>พื้นที่เก็บข้อมูลในเครื่อง (localStorage)</span>
+            <span id="modalStorageUsageText">0 KB / 5 MB</span>
+          </div>
+          <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+            <div id="modalStorageUsageBar" class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="bg-emerald-50/70 rounded-xl p-4 border border-dashed border-emerald-300 space-y-2.5">
+          <label for="attachFileInput" class="block text-xs font-bold text-emerald-900">1. อัปโหลดไฟล์จากเครื่อง (รองรับหลายไฟล์)</label>
+          <input id="attachFileInput" type="file" multiple accept="image/*,.csv,.json,.txt,.md,.pdf,.xlsx,.xls" class="w-full text-xs text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer" />
+          <label class="inline-flex items-center gap-1.5 text-[11px] text-emerald-900 cursor-pointer">
+            <input id="compressAttachImgToggle" type="checkbox" checked class="accent-emerald-600 rounded" />
+            <span>บีบอัดรูปภาพอัตโนมัติก่อนบันทึก (แนะนำ)</span>
+          </label>
+          <p class="text-[11px] text-emerald-800/80">หากอัปโหลดไฟล์ .CSV / .JSON / .TXT สามารถกดดูตัวอย่างหรือดึงเป็นรายการเช็คลิสต์เพิ่มได้ทันที</p>
+        </div>
+
+        <form id="addLinkFileForm" class="bg-slate-50 rounded-xl p-3.5 border border-slate-200 space-y-2.5">
+          <div class="text-xs font-bold text-slate-800">2. หรือเพิ่มลิงก์ไฟล์ข้อมูล (Google Drive / เว็บไซต์)</div>
+          <input id="linkFileName" type="text" required placeholder="ชื่อไฟล์ เช่น บิลเงินสด 5 ธ.ค. 69" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          <div class="flex gap-2">
+            <input id="linkFileUrl" type="url" required placeholder="https://drive.google.com/..." class="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            <button type="submit" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shrink-0 transition">เพิ่มลิงก์</button>
+          </div>
+        </form>
+
+        <div>
+          <div class="text-xs font-semibold text-slate-700 mb-2">ไฟล์ที่แนบไว้ในหัวข้อนี้</div>
+          <div id="attachedFilesList" class="space-y-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Custom Column Modal -->
+  <div id="columnModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-5 border border-slate-200">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-bold text-slate-900">จัดการคอลัมน์ข้อมูล</h3>
+        <button id="closeColumnModalBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition" aria-label="ปิดหน้าต่างคอลัมน์">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div id="columnListContainer" class="space-y-2 mb-4 max-h-56 overflow-y-auto"></div>
+      <form id="addColumnForm" class="flex gap-2 pt-2 border-t border-slate-100">
+        <input id="newColumnName" type="text" required placeholder="ชื่อคอลัมน์ใหม่ เช่น ช่องทางโอน, เลขบิล" class="flex-1 px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shrink-0">เพิ่มคอลัมน์</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- File Preview Modal -->
+  <div id="previewModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-slate-900/75 backdrop-blur-sm p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-200">
+        <h3 id="previewTitle" class="text-sm font-bold text-slate-900 truncate">ตัวอย่างไฟล์</h3>
+        <button id="closePreviewBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div id="previewBody" class="p-4 overflow-y-auto flex-1 bg-slate-50"></div>
+    </div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-5 border border-slate-200">
+      <h3 id="confirmTitle" class="text-base font-bold text-slate-900 mb-2">ยืนยันการดำเนินการ</h3>
+      <p id="confirmMessage" class="text-sm text-slate-600 mb-5">คุณต้องการดำเนินการนี้ใช่หรือไม่?</p>
+      <div class="flex justify-end gap-2">
+        <button id="confirmCancelBtn" type="button" class="px-4 py-2 rounded-xl text-sm font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition">ยกเลิก</button>
+        <button id="confirmOkBtn" type="button" class="px-4 py-2 rounded-xl text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white transition">ยืนยัน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-700 text-white sticky top-0 z-30 shadow-md">
+    <div class="max-w-6xl mx-auto px-4 py-3">
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex items-center gap-3 min-w-0">
+          <button id="headerTtsBtn" type="button" title="อ่านชื่อร้านและหัวข้อ" class="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 flex items-center justify-center shrink-0 transition">
+            <span class="text-lg">🔊</span>
+          </button>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-base sm:text-lg font-bold tracking-tight truncate">เช็คลิสต์รายการขาย — ร้านวัยรุ่นสร้างตัว</h1>
+              <span class="px-2 py-0.5 text-[10px] font-semibold bg-amber-400 text-slate-950 rounded-full">v6 พร้อมใช้งาน</span>
+            </div>
+            <p class="text-xs text-emerald-100/90 mt-0.5 truncate">หน้าดินทองรีสอร์ท อ.นาทวี จ.สงขลา • ผู้ดูแล: นายฮะซัล หลงสลำ (ช่างซัน / รหัส TR001)</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 no-print">
+          <button id="quickSliderBtn" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-semibold text-xs transition border border-emerald-300/40 flex items-center gap-1.5 shadow-sm">
+            <span>🎚️</span><span>ปรับสต็อก (นำเข้า/ออก)</span>
+          </button>
+          <button id="quickQrBtn" type="button" class="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-semibold text-xs transition border border-sky-300/40 flex items-center gap-1.5 shadow-sm">
+            <span>📲</span><span>PromptPay QR</span>
+          </button>
+          <button id="manageProfileBtn" type="button" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-xs transition border border-white/20 flex items-center gap-1.5">
+            <span>👤</span><span id="activeProfileLabel">โปรไฟล์</span>
+          </button>
+          <button id="globalFilesBtn" type="button" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-xs transition border border-white/20 flex items-center gap-1.5">
+            <span>📎</span><span>ไฟล์ข้อมูล</span>
+            <span id="globalFilesCount" class="px-1.5 py-0.5 rounded-full bg-emerald-500/40 text-[10px]">0</span>
+          </button>
+          <button id="copyLineBtn" type="button" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-xs transition shadow-sm">
+            คัดลอกส่ง LINE
+          </button>
+          <button id="printBtn" type="button" class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-medium text-xs transition border border-white/20">
+            พิมพ์
+          </button>
+        </div>
+      </div>
+
+      <!-- TTS Control Strip -->
+      <div class="mt-2.5 pt-2 border-t border-white/15 flex flex-wrap items-center gap-2 text-xs no-print">
+        <button id="readAllTabBtn" type="button" class="px-2.5 py-1 rounded-lg bg-amber-400/95 hover:bg-amber-300 text-slate-950 font-bold transition flex items-center gap-1">
+          <span>🔊</span><span>อ่านทั้งแท็บ</span>
+        </button>
+        <button id="stopTtsBtn" type="button" class="px-2.5 py-1 rounded-lg bg-rose-500/85 hover:bg-rose-500 text-white font-semibold transition flex items-center gap-1">
+          <span>⏹</span><span>หยุดอ่าน</span>
+        </button>
+        <label class="flex items-center gap-1.5 text-emerald-100">
+          <span>ความเร็ว</span>
+          <select id="ttsRateSelect" class="px-2 py-1 rounded-lg bg-white text-slate-900 font-semibold border border-emerald-300 text-xs focus:outline-none">
+            <option value="0.8">0.8x</option>
+            <option value="1" selected>1.0x</option>
+            <option value="1.2">1.2x</option>
+            <option value="1.4">1.4x</option>
+          </select>
+        </label>
+        <label class="flex items-center gap-1.5 text-emerald-100 max-w-[200px]">
+          <span class="hidden sm:inline">เสียง</span>
+          <select id="ttsVoiceSelect" class="px-2 py-1 rounded-lg bg-white text-slate-900 font-medium border border-emerald-300 text-xs focus:outline-none max-w-[170px] truncate">
+            <option value="">เสียงภาษาไทยอัตโนมัติ</option>
+          </select>
+        </label>
+        <span id="ttsStatusBadge" class="hidden px-2 py-0.5 rounded-full bg-amber-500/30 border border-amber-300/40 text-[10px] text-amber-100"></span>
+        <label class="flex items-center gap-1.5 text-emerald-100 cursor-pointer sm:ml-auto whitespace-nowrap pr-1">
+          <input id="autoReadToggle" type="checkbox" class="accent-amber-400 rounded" />
+          <span>อ่านเมื่อติ๊ก</span>
+        </label>
+      </div>
+
+      <!-- Overall Progress & Storage Bar -->
+      <div class="mt-2 pt-2 border-t border-white/10 flex flex-wrap items-center gap-3">
+        <div class="text-xs font-medium text-emerald-100 whitespace-nowrap">
+          ความคืบหน้ารวม: <span id="globalProgressText" class="font-bold text-white">0/0 รายการ (0%)</span>
+        </div>
+        <div class="flex-1 min-w-[120px] h-2 bg-emerald-950/50 rounded-full overflow-hidden">
+          <div id="globalProgressBar" class="h-full bg-amber-400 rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <div class="text-[11px] text-emerald-100/90 whitespace-nowrap no-print">
+          พื้นที่: <span id="headerStorageText" class="font-semibold text-white">0%</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 pt-4 space-y-4">
+
+    <!-- KPI Summary Cards -->
+    <section id="kpiSection" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></section>
+
+    <!-- Mini Summary Card: Daily Profit/Loss Rate -->
+    <section id="miniPnlCard" class="no-print"></section>
+
+    <!-- Navigation Tabs (6 แท็บหลัก) -->
+    <nav class="flex gap-2 overflow-x-auto no-scrollbar pb-1 no-print" aria-label="หมวดหมู่เช็คลิสต์">
+      <div class="flex items-center shrink-0">
+        <button type="button" data-tab="dec5" class="tab-btn whitespace-nowrap px-3.5 py-2 rounded-l-xl text-xs sm:text-sm font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition">
+          ขาย &amp; สต็อก (5 ธ.ค. 69)
+        </button>
+        <button type="button" data-tts-tab="dec5" title="อ่านชื่อแท็บนี้" class="px-2 py-2 rounded-r-xl bg-white border border-l-0 border-slate-200 text-xs hover:bg-amber-50 transition">🔊</button>
+      </div>
+      <div class="flex items-center shrink-0">
+        <button type="button" data-tab="daily810" class="tab-btn whitespace-nowrap px-3.5 py-2 rounded-l-xl text-xs sm:text-sm font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition">
+          บิลขายรายวัน (8–10 ธ.ค.)
+        </button>
+        <button type="button" data-tts-tab="daily810" title="อ่านชื่อแท็บนี้" class="px-2 py-2 rounded-r-xl bg-white border border-l-0 border-slate-200 text-xs hover:bg-amber-50 transition">🔊</button>
+      </div>
+      <div class="flex items-center shrink-0">
+        <button type="button" data-tab="debts" class="tab-btn whitespace-nowrap px-3.5 py-2 rounded-l-xl text-xs sm:text-sm font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition">
+          ลูกค้าค้างชำระ (925 ฿)
+        </button>
+        <button type="button" data-tts-tab="debts" title="อ่านชื่อแท็บนี้" class="px-2 py-2 rounded-r-xl bg-white border border-l-0 border-slate-200 text-xs hover:bg-amber-50 transition">🔊</button>
+      </div>
+      <div class="flex items-center shrink-0">
+        <button type="button" data-tab="template" class="tab-btn whitespace-nowrap px-3.5 py-2 rounded-l-xl text-xs sm:text-sm font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition">
+          เช็กลิสต์ประจำวัน &amp; คิดยอดขาย
+        </button>
+        <button type="button" data-tts-tab="template" title="อ่านชื่อแท็บนี้" class="px-2 py-2 rounded-r-xl bg-white border border-l-0 border-slate-200 text-xs hover:bg-amber-50 transition">🔊</button>
+      </div>
+      <div class="flex items-center shrink-0">
+        <button type="button" data-tab="profitChart" class="tab-btn whitespace-nowrap px-3.5 py-2 rounded-l-xl text-xs sm:text-sm font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition">
+          📈 กราฟกำไร/ขาดทุน
+        </button>
+        <button type="button" data-tts-tab="profitChart" title="อ่านชื่อแท็บนี้" class="px-2 py-2 rounded-r-xl bg-white border border-l-0 border-slate-200 text-xs hover:bg-amber-50 transition">🔊</button>
+      </div>
+      <div class="flex items-center shrink-0">
+        <button type="button" data-tab="qrPromptPay" class="tab-btn whitespace-nowrap px-3.5 py-2 rounded-l-xl text-xs sm:text-sm font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition">
+          📲 รับเงิน PromptPay QR
+        </button>
+        <button type="button" data-tts-tab="qrPromptPay" title="อ่านชื่อแท็บนี้" class="px-2 py-2 rounded-r-xl bg-white border border-l-0 border-slate-200 text-xs hover:bg-amber-50 transition">🔊</button>
+      </div>
+    </nav>
+
+    <!-- Toolbar -->
+    <section class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between no-print">
+      <div class="flex flex-1 gap-2">
+        <div class="relative flex-1">
+          <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M10 18a8 8 0 100-16 8 8 0 000 16z"/></svg>
+          <input id="searchInput" type="search" placeholder="ค้นหาสินค้า, ชื่อลูกค้า, โปรไฟล์, หมายเหตุ..." class="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <select id="statusFilter" class="px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700">
+          <option value="all">ทั้งหมด</option>
+          <option value="pending">ยังไม่เช็ก</option>
+          <option value="done">เช็กแล้ว</option>
+        </select>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button id="openAddModalBtn" type="button" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">+ เพิ่มรายการ</button>
+        <button id="openColumnModalBtn" type="button" class="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-semibold transition">+ จัดการคอลัมน์</button>
+        <button id="checkAllTabBtn" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition">ติ๊กทั้งหมด</button>
+        <button id="uncheckAllTabBtn" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition">ล้างติ๊ก</button>
+        <button id="backupJsonBtn" type="button" class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition">สำรอง JSON</button>
+        <label class="px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-semibold transition cursor-pointer">
+          <span>กู้คืน JSON</span>
+          <input id="restoreJsonInput" type="file" accept=".json,application/json" class="hidden" />
+        </label>
+        <button id="exportCsvBtn" type="button" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium transition">ส่งออก CSV</button>
+        <button id="resetDataBtn" type="button" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-medium transition">รีเซ็ตค่าเริ่มต้น</button>
+      </div>
+    </section>
+
+    <!-- Dynamic Tab Content -->
+    <section id="tabContent" class="space-y-4"></section>
+
+    <!-- Footer -->
+    <footer class="text-center text-[11px] text-slate-500 pt-2">
+      เช็คลิสต์รายการขาย — ร้านวัยรุ่นสร้างตัว (v6 พร้อมใช้งาน) • หน้าดินทองรีสอร์ท อ.นาทวี จ.สงขลา • รองรับออฟไลน์ด้วย localStorage + PromptPay EMVCo QR
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'wairun_sales_checklist_v6';
+      const MAX_STORAGE_BYTES = 5 * 1024 * 1024; // ประมาณ 5 MB
+
+      const INITIAL_PROFILES = [
+        { id: 'prof-sun', name: 'นายฮะซัล (ช่างซัน / TR001)', role: 'ผู้ดูแล / เจ้าของร้าน', note: 'หน้าดินทองรีสอร์ท อ.นาทวี • 061-345-1173', color: 'emerald', avatar: '' },
+        { id: 'prof-ting', name: 'บังติ้ง', role: 'ผู้ดูแล / พนักงาน', note: 'ฝ่ายต้มน้ำและเบิกจ่าย', color: 'sky', avatar: '' },
+        { id: 'prof-sornram', name: 'ศรราม (TR002)', role: 'ผู้ดูแล / พนักงาน', note: 'ทีมขายและชุดผสมน้ำ', color: 'indigo', avatar: '' },
+        { id: 'prof-tum', name: 'พี่ตั้ม', role: 'ลูกค้าประจำ', note: 'ลูกค้าชุดผสมน้ำ', color: 'amber', avatar: '' }
+      ];
+
+      const INITIAL_COLUMNS = [
+        { id: 'col-profile', label: 'โปรไฟล์', enabled: true, builtIn: true },
+        { id: 'col-file', label: 'ไฟล์แนบ', enabled: true, builtIn: true },
+        { id: 'col-amount', label: 'จำนวนเงิน', enabled: true, builtIn: true }
+      ];
+
+      const INITIAL_ITEMS = [
+        // --- TAB 1: ขาย & สต็อก (5 ธ.ค. 2569) ---
+        { id: 'd5-s1', tab: 'dec5', section: 'ส่วนที่ 1: รายการขายและสต็อกสินค้า (บิลวันที่ 5 ธ.ค. 2569)', title: 'น้ำไม่ผสม', detail: 'ตั้งเบิก 30 ถุง • ขายได้ 22 ถุง • คงเหลือ 8 ถุง • 40 บ./ถุง', amount: 880, statusText: 'พร้อมขาย', checked: true, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'd5-s2', tab: 'dec5', section: 'ส่วนที่ 1: รายการขายและสต็อกสินค้า (บิลวันที่ 5 ธ.ค. 2569)', title: 'น้ำผสม', detail: 'ตั้งเบิก 32 ถุง • ขายได้ 20 ถุง • คงเหลือ 12 ถุง • 50 บ./ถุง', amount: 1000, statusText: 'พร้อมขาย', checked: true, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'd5-s3', tab: 'dec5', section: 'ส่วนที่ 1: รายการขายและสต็อกสินค้า (บิลวันที่ 5 ธ.ค. 2569)', title: 'ย. ขาย', detail: 'ตั้งเบิก 7 ขวด • ขายได้ 5 ขวด • คงเหลือ 2 ขวด • 100 บ./ขวด', amount: 500, statusText: 'พร้อมขาย', checked: true, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'd5-s4', tab: 'dec5', section: 'ส่วนที่ 1: รายการขายและสต็อกสินค้า (บิลวันที่ 5 ธ.ค. 2569)', title: 'ย. ผสมน้ำ', detail: 'ตั้งเบิก 3 ขวด • ขายได้ 3 ขวด • คงเหลือ 0 ขวด • 100 บ./ขวด', amount: 300, statusText: 'หมดสต็อก', checked: true, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'd5-s5', tab: 'dec5', section: 'ส่วนที่ 1: รายการขายและสต็อกสินค้า (บิลวันที่ 5 ธ.ค. 2569)', title: 'พี่ตั้มผสมน้ำ', detail: 'ตั้งเบิก 3 ชุด • ขายได้ 3 ชุด • คงเหลือ 0 ชุด • 70 บ./ชุด', amount: 210, statusText: 'หมดสต็อก', checked: true, custom: false, profileId: 'prof-tum', cols: {} },
+        { id: 'd5-a1', tab: 'dec5', section: 'ส่วนที่ 2: สถานะการลงบัญชีรายรับ-รายจ่าย (5 ธ.ค. 2569)', title: 'รายจ่าย: เบิกค่าแรงต้มน้ำ (ผู้เบิก: บังติ้ง)', detail: 'บันทึกในระบบบัญชีหลักเรียบร้อยแล้ว (รวมในยอดรายจ่ายสะสม 2,510 บ.)', amount: 100, statusText: 'บันทึกแล้ว', checked: true, custom: false, profileId: 'prof-ting', cols: {} },
+        { id: 'd5-a2', tab: 'dec5', section: 'ส่วนที่ 2: สถานะการลงบัญชีรายรับ-รายจ่าย (5 ธ.ค. 2569)', title: 'รายรับ: ยอดขายหน้าร้านตามบิลเงินสด (ช่างซัน)', detail: 'ยังไม่ได้บันทึกลงตารางบัญชีหลัก (รอระบุช่องทางเงินสด/โอน)', amount: 2890, statusText: 'รอบันทึก', checked: false, custom: false, profileId: 'prof-sun', cols: {} },
+
+        // --- TAB 2: บิลขายรายวัน (8–10 ธ.ค.) ---
+        { id: 'd8-st1', tab: 'daily810', section: 'วันที่ 8 ธ.ค. — ตรวจนับสต็อกสินค้าหลัก (บิลเงินสดใบที่ 3)', title: 'น้ำไม่ผสม (8 ธ.ค.)', detail: 'ตั้งต้น 30 • ขายได้ 18 • คงเหลือ 12', amount: 0, statusText: 'พร้อมขาย', checked: true, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'd8-st2', tab: 'daily810', section: 'วันที่ 8 ธ.ค. — ตรวจนับสต็อกสินค้าหลัก (บิลเงินสดใบที่ 3)', title: 'น้ำผสม (8 ธ.ค.)', detail: 'ตั้งต้น 32 • ขายได้ 10 • คงเหลือ 22', amount: 0, statusText: 'พร้อมขาย', checked: true, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'd8-st3', tab: 'daily810', section: 'วันที่ 8 ธ.ค. — ตรวจนับสต็อกสินค้าหลัก (บิลเงินสดใบที่ 3)', title: 'ยา (8 ธ.ค.)', detail: 'ตั้งต้น 5 • ขายได้ 5 • คงเหลือ 0', amount: 0, statusText: 'หมดสต็อก', checked: true, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'd8-b1', tab: 'daily810', section: 'วันที่ 8 ธ.ค. — รายการขายชุดผสมน้ำ & รายจ่าย (รวมขาย 420 บ.)', title: 'นก (ผสมน้ำ 1 ชุด)', detail: 'บิลเงินสด • 70 บ./ชุด', amount: 70, statusText: 'ขายแล้ว', checked: true, custom: false, profileId: '', cols: {} },
+        { id: 'd8-b2', tab: 'daily810', section: 'วันที่ 8 ธ.ค. — รายการขายชุดผสมน้ำ & รายจ่าย (รวมขาย 420 บ.)', title: 'นุ๊ก / นก (ผสมน้ำ 1 ชุด)', detail: 'บิลเงินสด • 70 บ./ชุด', amount: 70, statusText: 'ขายแล้ว', checked: true, custom: false, profileId: '', cols: {} },
+        { id: 'd8-b3', tab: 'daily810', section: 'วันที่ 8 ธ.ค. — รายการขายชุดผสมน้ำ & รายจ่าย (รวมขาย 420 บ.)', title: 'ศรราม / ต้มรอน (1 ชุด)', detail: 'บิลเงินสด • 70 บ./ชุด', amount: 70, statusText: 'ขายแล้ว', checked: true, custom: false, profileId: 'prof-sornram', cols: {} },
+        { id: 'd8-b4', tab: 'daily810', section: 'วันที่ 8 ธ.ค. — รายการขายชุดผสมน้ำ & รายจ่าย (รวมขาย 420 บ.)', title: 'พี่ตั้ม (3 ชุด)', detail: 'บิลเงินสด • 70 × 3 = 210 บ.', amount: 210, statusText: 'ขายแล้ว', checked: true, custom: false, profileId: 'prof-tum', cols: {} },
+        { id: 'd8-e1', tab: 'daily810', section: 'วันที่ 8 ธ.ค. — รายการขายชุดผสมน้ำ & รายจ่าย (รวมขาย 420 บ.)', title: 'รายจ่าย: ซื้อกับข้าว (8 ธ.ค.)', detail: 'ค่าอาหาร/เสบียง จ่ายสดหน้าร้าน', amount: 100, statusText: 'รายจ่าย', checked: true, custom: false, profileId: 'prof-sun', cols: {} },
+
+        { id: 'd9-st1', tab: 'daily810', section: 'วันที่ 9 ธ.ค. — ตรวจนับสต็อกสินค้าหลัก (บิลเงินสดใบที่ 2)', title: 'น้ำไม่ผสม (9 ธ.ค.)', detail: 'ตั้งต้น 30 • ขายได้ 18 • คงเหลือ 12', amount: 0, statusText: 'พร้อมขาย', checked: true, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'd9-st2', tab: 'daily810', section: 'วันที่ 9 ธ.ค. — ตรวจนับสต็อกสินค้าหลัก (บิลเงินสดใบที่ 2)', title: 'น้ำผสม (9 ธ.ค.)', detail: 'ตั้งต้น 32 • ขายได้ 13 • คงเหลือ 19', amount: 0, statusText: 'พร้อมขาย', checked: true, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'd9-st3', tab: 'daily810', section: 'วันที่ 9 ธ.ค. — ตรวจนับสต็อกสินค้าหลัก (บิลเงินสดใบที่ 2)', title: 'ยา (9 ธ.ค.)', detail: 'ตั้งต้น 5 • ขายได้ 4 • คงเหลือ 1', amount: 0, statusText: 'ใกล้หมด', checked: true, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'd9-b1', tab: 'daily810', section: 'วันที่ 9 ธ.ค. — รายการขายชุดผสมน้ำ & รายจ่าย (รวมขาย 350 บ.)', title: 'ศรราม / ต้มรอน (ผสมน้ำ 1 ชุด - รายการที่ 1)', detail: 'บิลเงินสด • 70 บ./ชุด', amount: 70, statusText: 'ขายแล้ว', checked: true, custom: false, profileId: 'prof-sornram', cols: {} },
+        { id: 'd9-b2', tab: 'daily810', section: 'วันที่ 9 ธ.ค. — รายการขายชุดผสมน้ำ & รายจ่าย (รวมขาย 350 บ.)', title: 'ศรราม / ต้มรอน (ผสมน้ำ 1 ชุด - รายการที่ 2)', detail: 'บิลเงินสด • 70 บ./ชุด', amount: 70, statusText: 'ขายแล้ว', checked: true, custom: false, profileId: 'prof-sornram', cols: {} },
+        { id: 'd9-b3', tab: 'daily810', section: 'วันที่ 9 ธ.ค. — รายการขายชุดผสมน้ำ & รายจ่าย (รวมขาย 350 บ.)', title: 'นก (ผสมน้ำ 1 ชุด)', detail: 'บิลเงินสด • 70 บ./ชุด', amount: 70, statusText: 'ขายแล้ว', checked: true, custom: false, profileId: '', cols: {} },
+        { id: 'd9-b4', tab: 'daily810', section: 'วันที่ 9 ธ.ค. — รายการขายชุดผสมน้ำ & รายจ่าย (รวมขาย 350 บ.)', title: 'พี่ตั้ม (ผสมน้ำ 2 ชุด)', detail: 'บิลเงินสด • 70 × 2 = 140 บ.', amount: 140, statusText: 'ขายแล้ว', checked: true, custom: false, profileId: 'prof-tum', cols: {} },
+        { id: 'd9-e1', tab: 'daily810', section: 'วันที่ 9 ธ.ค. — รายการขายชุดผสมน้ำ & รายจ่าย (รวมขาย 350 บ.)', title: 'รายจ่าย: ซื้อกับข้าว (9 ธ.ค.)', detail: 'ค่าอาหาร/เสบียง จ่ายสดหน้าร้าน', amount: 35, statusText: 'รายจ่าย', checked: true, custom: false, profileId: 'prof-sun', cols: {} },
+
+        { id: 'd10-st1', tab: 'daily810', section: 'วันที่ 10 ธ.ค. — บันทึกยอดตั้งต้น (รอสรุปขาย)', title: 'น้ำไม่ผสม (10 ธ.ค.)', detail: 'ตั้งต้น 30 ถุง • รอสรุปยอดขายระหว่างวัน', amount: 0, statusText: 'รอสรุปขาย', checked: false, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'd10-st2', tab: 'daily810', section: 'วันที่ 10 ธ.ค. — บันทึกยอดตั้งต้น (รอสรุปขาย)', title: 'น้ำผสม (10 ธ.ค.)', detail: 'ตั้งต้น 30 ถุง • รอสรุปยอดขายระหว่างวัน', amount: 0, statusText: 'รอสรุปขาย', checked: false, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'd10-st3', tab: 'daily810', section: 'วันที่ 10 ธ.ค. — บันทึกยอดตั้งต้น (รอสรุปขาย)', title: 'ยา (10 ธ.ค.)', detail: 'ตั้งต้น 3 ขวด • รอสรุปยอดขายระหว่างวัน', amount: 0, statusText: 'รอสรุปขาย', checked: false, custom: false, profileId: 'prof-sun', cols: {} },
+
+        // --- TAB 3: ลูกค้าค้างชำระ (รวม 925 บ.) ---
+        { id: 'db-1', tab: 'debts', section: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า (ธ.ค. 68 — รวม 925 บ.)', title: 'บังติ้ง', detail: 'รายการ: 1 ถุง (มีรายชื่อในทะเบียนค้างชำระ)', amount: 50, statusText: 'ค้างชำระ', checked: false, custom: false, profileId: 'prof-ting', cols: {} },
+        { id: 'db-2', tab: 'debts', section: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า (ธ.ค. 68 — รวม 925 บ.)', title: 'น้อง', detail: 'รายการ: 1-50, 2 ผสม - 70 (แยก 50 + 70 บ.)', amount: 120, statusText: 'ค้างชำระ', checked: false, custom: false, profileId: '', cols: {} },
+        { id: 'db-3', tab: 'debts', section: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า (ธ.ค. 68 — รวม 925 บ.)', title: 'น้องอาร์ต', detail: 'รายการ: 3 ผสม (มีรายชื่อในทะเบียนค้างชำระ)', amount: 70, statusText: 'ค้างชำระ', checked: false, custom: false, profileId: '', cols: {} },
+        { id: 'db-4', tab: 'debts', section: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า (ธ.ค. 68 — รวม 925 บ.)', title: 'ไม่ระบุชื่อ (รายการที่ 4)', detail: 'รายการ: น้ำผสม', amount: 70, statusText: 'รอตรวจสอบ', checked: false, custom: false, profileId: '', cols: {} },
+        { id: 'db-5', tab: 'debts', section: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า (ธ.ค. 68 — รวม 925 บ.)', title: 'ไม่ระบุชื่อ (รายการที่ 5)', detail: 'รายการ: น้ำผสม', amount: 70, statusText: 'รอตรวจสอบ', checked: false, custom: false, profileId: '', cols: {} },
+        { id: 'db-6', tab: 'debts', section: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า (ธ.ค. 68 — รวม 925 บ.)', title: 'ไม่ระบุชื่อ (รายการที่ 6)', detail: 'รายการ: น้ำผสม', amount: 70, statusText: 'รอตรวจสอบ', checked: false, custom: false, profileId: '', cols: {} },
+        { id: 'db-7', tab: 'debts', section: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า (ธ.ค. 68 — รวม 925 บ.)', title: 'ไม่ระบุชื่อ (รายการที่ 7)', detail: 'รายการ: น้ำผสม', amount: 70, statusText: 'รอตรวจสอบ', checked: false, custom: false, profileId: '', cols: {} },
+        { id: 'db-8', tab: 'debts', section: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า (ธ.ค. 68 — รวม 925 บ.)', title: 'ไม่ระบุชื่อ (รายการที่ 8)', detail: 'รายการ: น้ำผสม', amount: 70, statusText: 'รอตรวจสอบ', checked: false, custom: false, profileId: '', cols: {} },
+        { id: 'db-9', tab: 'debts', section: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า (ธ.ค. 68 — รวม 925 บ.)', title: 'ไม่ระบุชื่อ (รายการที่ 9)', detail: 'รายการ: น้ำผสม', amount: 70, statusText: 'รอตรวจสอบ', checked: false, custom: false, profileId: '', cols: {} },
+        { id: 'db-10', tab: 'debts', section: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า (ธ.ค. 68 — รวม 925 บ.)', title: 'ไม่ระบุชื่อ (รายการที่ 10)', detail: 'รายการ: น้ำผสม', amount: 70, statusText: 'รอตรวจสอบ', checked: false, custom: false, profileId: '', cols: {} },
+        { id: 'db-11', tab: 'debts', section: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า (ธ.ค. 68 — รวม 925 บ.)', title: 'ออม', detail: 'รายการ: น้ำผสม (ค้างจ่าย หน้าซ้าย)', amount: 70, statusText: 'ค้างชำระ', checked: false, custom: false, profileId: '', cols: {} },
+        { id: 'db-12', tab: 'debts', section: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า (ธ.ค. 68 — รวม 925 บ.)', title: 'เบิ้ล', detail: 'รายการ: น้ำผสม 1 ถุง (มีรายชื่อในทะเบียนค้างชำระ)', amount: 50, statusText: 'ค้างชำระ', checked: false, custom: false, profileId: '', cols: {} },
+        { id: 'db-13', tab: 'debts', section: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า (ธ.ค. 68 — รวม 925 บ.)', title: 'บันทึกส่วนบน (ยอดยกมา/คงเหลือ)', detail: '40 บาท / คงเหลือ 25 + 50', amount: 75, statusText: 'รอตรวจสอบ', checked: false, custom: false, profileId: '', cols: {} },
+
+        // --- TAB 4: เช็กลิสต์ประจำวัน ---
+        { id: 'tp-b1', tab: 'template', section: '1. เช็กลิสต์รายการต้ม & ค่าใช้จ่าย', title: '1. ต้มน้ำ', detail: 'หน่วย: หม้อ', amount: 0, statusText: 'ประจำวัน', checked: false, custom: false, profileId: 'prof-ting', cols: {} },
+        { id: 'tp-b2', tab: 'template', section: '1. เช็กลิสต์รายการต้ม & ค่าใช้จ่าย', title: '2. ได้น้ำไม่ผสม', detail: 'หน่วย: ถุง', amount: 0, statusText: 'ประจำวัน', checked: false, custom: false, profileId: 'prof-ting', cols: {} },
+        { id: 'tp-b3', tab: 'template', section: '1. เช็กลิสต์รายการต้ม & ค่าใช้จ่าย', title: '3. น้ำผสม', detail: 'หน่วย: ถุง', amount: 0, statusText: 'ประจำวัน', checked: false, custom: false, profileId: 'prof-ting', cols: {} },
+        { id: 'tp-b4', tab: 'template', section: '1. เช็กลิสต์รายการต้ม & ค่าใช้จ่าย', title: '4. ยา', detail: 'หน่วย: ขวด', amount: 0, statusText: 'ประจำวัน', checked: false, custom: false, profileId: 'prof-ting', cols: {} },
+        { id: 'tp-b5', tab: 'template', section: '1. เช็กลิสต์รายการต้ม & ค่าใช้จ่าย', title: '5. โค้ก', detail: 'หน่วย: ขวด', amount: 0, statusText: 'ประจำวัน', checked: false, custom: false, profileId: 'prof-ting', cols: {} },
+        { id: 'tp-b6', tab: 'template', section: '1. เช็กลิสต์รายการต้ม & ค่าใช้จ่าย', title: '6. ใบ', detail: 'หน่วย: กิโลกรัม', amount: 0, statusText: 'ประจำวัน', checked: false, custom: false, profileId: 'prof-ting', cols: {} },
+        { id: 'tp-b7', tab: 'template', section: '1. เช็กลิสต์รายการต้ม & ค่าใช้จ่าย', title: '7. เบิกเงิน', detail: 'หน่วย: บาท', amount: 0, statusText: 'ประจำวัน', checked: false, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'tp-b8', tab: 'template', section: '1. เช็กลิสต์รายการต้ม & ค่าใช้จ่าย', title: '8. จ่ายในร้านเพิ่มเติม/อื่น', detail: 'หน่วย: บาท', amount: 0, statusText: 'ประจำวัน', checked: false, custom: false, profileId: 'prof-sun', cols: {} },
+
+        { id: 'tp-m1', tab: 'template', section: '2. เช็กลิสต์รายการผสมน้ำ', title: '1. ผสมน้ำ', detail: 'หน่วย: หม้อ', amount: 0, statusText: 'ประจำวัน', checked: false, custom: false, profileId: 'prof-ting', cols: {} },
+        { id: 'tp-m2', tab: 'template', section: '2. เช็กลิสต์รายการผสมน้ำ', title: '2. น้ำไม่ผสม', detail: 'หน่วย: ถุง', amount: 0, statusText: 'ประจำวัน', checked: false, custom: false, profileId: 'prof-ting', cols: {} },
+        { id: 'tp-m3', tab: 'template', section: '2. เช็กลิสต์รายการผสมน้ำ', title: '3. ยา', detail: 'หน่วย: ขวด', amount: 0, statusText: 'ประจำวัน', checked: false, custom: false, profileId: 'prof-ting', cols: {} },
+        { id: 'tp-m4', tab: 'template', section: '2. เช็กลิสต์รายการผสมน้ำ', title: '4. โค้ก', detail: 'หน่วย: ขวด', amount: 0, statusText: 'ประจำวัน', checked: false, custom: false, profileId: 'prof-ting', cols: {} },
+        { id: 'tp-m5', tab: 'template', section: '2. เช็กลิสต์รายการผสมน้ำ', title: '5. จำนวนที่ได้', detail: 'หน่วย: ถุง', amount: 0, statusText: 'ประจำวัน', checked: false, custom: false, profileId: 'prof-ting', cols: {} },
+
+        { id: 'tp-c1', tab: 'template', section: '3. เช็กสรุปยอดประจำวัน', title: '1. ตรวจสอบรวมยอดขายหน้าร้าน', detail: 'เกณฑ์: รวมยอดถูกต้องตรงกับรายการขาย', amount: 0, statusText: 'ปิดยอด', checked: false, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'tp-c2', tab: 'template', section: '3. เช็กสรุปยอดประจำวัน', title: '2. ตรวจสอบรายการเบิก/จ่ายในร้าน', detail: 'เกณฑ์: มีใบเสร็จหรือบันทึกยอดเงินชัดเจน', amount: 0, statusText: 'ปิดยอด', checked: false, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'tp-c3', tab: 'template', section: '3. เช็กสรุปยอดประจำวัน', title: '3. ตรวจสอบรายการลูกค้าค้างชำระ', detail: 'เกณฑ์: บันทึกยอดค้างชำระครบถ้วน', amount: 0, statusText: 'ปิดยอด', checked: false, custom: false, profileId: 'prof-sun', cols: {} },
+        { id: 'tp-c4', tab: 'template', section: '3. เช็กสรุปยอดประจำวัน', title: '4. ตรวจนับเงินสดคงเหลือส่งร้าน', detail: 'เกณฑ์: เงินสดในลิ้นชักตรงกับยอดส่งร้าน', amount: 0, statusText: 'ปิดยอด', checked: false, custom: false, profileId: 'prof-sun', cols: {} }
+      ];
+
+      const DAILY_PRODUCTS = [
+        { key: 'plain', name: 'น้ำไม่ผสม', price: 40, defaultStock: 30, unit: 'ถุง' },
+        { key: 'mixed', name: 'น้ำผสม', price: 50, defaultStock: 30, unit: 'ถุง' },
+        { key: 'leaf', name: 'ใบ', price: 140, defaultStock: 0, unit: 'กก.' },
+        { key: 'coke_l', name: 'โค้กใหญ่', price: 25, defaultStock: 0, unit: 'ขวด' },
+        { key: 'coke_m', name: 'โค้กกลาง', price: 17, defaultStock: 0, unit: 'ขวด' },
+        { key: 'coke_s', name: 'โค้กเล็ก', price: 12, defaultStock: 0, unit: 'ขวด' },
+        { key: 'syrup', name: 'น้ำเชื่อม', price: 100, defaultStock: 5, unit: 'ขวด' },
+        { key: 'water', name: 'น้ำเปล่า', price: 5, defaultStock: 0, unit: 'ขวด' }
+      ];
+
+      const INITIAL_PNL_ENTRIES = [
+        { id: 'pnl-1205', label: '5 ธ.ค.', revenue: 2890, expense: 100, note: 'ยอดขายตามบิล - ค่าแรงต้มน้ำบังติ้ง' },
+        { id: 'pnl-1208', label: '8 ธ.ค.', revenue: 420, expense: 100, note: 'ชุดผสมน้ำ 6 ชุด - ค่ากับข้าว' },
+        { id: 'pnl-1209', label: '9 ธ.ค.', revenue: 350, expense: 35, note: 'ชุดผสมน้ำ 5 ชุด - ค่ากับข้าว' },
+        { id: 'pnl-1210', label: '10 ธ.ค.', revenue: 0, expense: 0, note: 'รอสรุปยอดขาย' }
+      ];
+
+      const TAB_LABELS = {
+        dec5: 'ขายและสต็อก 5 ธันวาคม 2569',
+        daily810: 'บิลขายรายวัน วันที่ 8 ถึง 10 ธันวาคม',
+        debts: 'ทะเบียนลูกค้าค้างชำระและรายการลูกค้า',
+        template: 'เช็กลิสต์ประจำวัน และคิดยอดขายหน้าร้าน',
+        profitChart: 'กราฟอัตราขาดทุนและกำไรรายวัน',
+        qrPromptPay: 'รับเงินผ่าน PromptPay QR Code'
+      };
+
+      function buildInitialStockBalances() {
+        const obj = {};
+        DAILY_PRODUCTS.forEach(p => { obj[p.key] = Number(p.defaultStock || 0); });
+        return obj;
+      }
+
+      function buildInitialStockSliders() {
+        const obj = {};
+        DAILY_PRODUCTS.forEach(p => { obj[p.key] = { inQty: 0, outQty: 0 }; });
+        return obj;
+      }
+
+      let state = {
+        activeTab: 'dec5',
+        search: '',
+        statusFilter: 'all',
+        activeProfileId: 'prof-sun',
+        items: [],
+        dailyQty: {},
+        stockBalances: buildInitialStockBalances(),
+        stockSliders: buildInitialStockSliders(),
+        selectedStockProduct: 'plain',
+        pnlEntries: INITIAL_PNL_ENTRIES.map(e => Object.assign({}, e)),
+        pnlChartMode: 'bar', // 'bar' | 'line'
+        promptPay: { target: '0613451173', amount: 0, note: 'ชำระค่าสินค้า ร้านวัยรุ่นสร้างตัว' },
+        profiles: [],
+        columns: [],
+        attachments: {},
+        targetProfiles: {},
+        ttsRate: 1.0,
+        ttsVoiceURI: '',
+        autoRead: false
+      };
+
+      let currentFileTargetKey = 'global';
+      let currentFileTargetLabel = 'ไฟล์ข้อมูลกลางของร้าน';
+      let currentProfileTargetKey = null;
+      let currentProfileTargetLabel = '';
+      let pendingConfirmAction = null;
+      let voicesList = [];
+      let pnlChartInstance = null;
+
+      // -------------------- PromptPay EMVCo + CRC16 --------------------
+      function tlv(id, value) {
+        const val = String(value);
+        const len = val.length < 10 ? '0' + val.length : String(val.length);
+        return id + len + val;
+      }
+
+      function crc16CCITT(str) {
+        let crc = 0xFFFF;
+        for (let i = 0; i < str.length; i++) {
+          crc ^= str.charCodeAt(i) << 8;
+          for (let j = 0; j < 8; j++) {
+            if ((crc & 0x8000) !== 0) {
+              crc = ((crc << 1) ^ 0x1021) & 0xFFFF;
+            } else {
+              crc = (crc << 1) & 0xFFFF;
+            }
+          }
+        }
+        return crc.toString(16).toUpperCase().padStart(4, '0');
+      }
+
+      function generatePromptPayPayload(targetRaw, amount) {
+        const clean = String(targetRaw || '').replace(/[^0-9]/g, '');
+        let formattedTarget = '';
+        if (clean.length === 10 && clean.startsWith('0')) {
+          // เบอร์โทรศัพท์มือถือ 10 หลัก -> 0066 + 9 หลักหลัง
+          formattedTarget = '0066' + clean.slice(1);
+          formattedTarget = tlv('01', formattedTarget);
+        } else if (clean.length === 13) {
+          // เลขบัตรประชาชน 13 หลัก
+          formattedTarget = tlv('02', clean);
+        } else if (clean.length === 15) {
+          // e-Wallet ID 15 หลัก
+          formattedTarget = tlv('03', clean);
+        } else {
+          return '';
+        }
+
+        const merchantInfo = tlv('00', 'A000000677010111') + formattedTarget;
+        const numAmt = Number(amount || 0);
+        const isDynamic = numAmt > 0;
+        let payload = '';
+        payload += tlv('00', '01'); // Payload Format Indicator
+        payload += tlv('01', isDynamic ? '12' : '11'); // 12 = Dynamic (ระบุยอด), 11 = Static
+        payload += tlv('29', merchantInfo); // PromptPay Merchant Account Info
+        payload += tlv('58', 'TH'); // Country Code
+        payload += tlv('53', '764'); // THB Currency Code
+        if (isDynamic) {
+          payload += tlv('54', numAmt.toFixed(2));
+        }
+        payload += '6304'; // CRC Tag + Length
+        payload += crc16CCITT(payload);
+        return payload;
+      }
+
+      // -------------------- Image Compression (Canvas) --------------------
+      function compressImageFile(file, maxWidth = 800, quality = 0.72) {
+        return new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+              let w = img.width;
+              let h = img.height;
+              if (w > maxWidth) {
+                h = Math.round((h * maxWidth) / w);
+                w = maxWidth;
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL('image/jpeg', quality));
+            };
+            img.onerror = () => resolve(reader.result);
+            img.src = reader.result;
+          };
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(file);
+        });
+      }
+
+      // -------------------- Storage Usage --------------------
+      function getLocalStorageUsageBytes() {
+        let total = 0;
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            const v = localStorage.getItem(k) || '';
+            total += (k.length + v.length) * 2;
+          }
+        } catch (err) {
+          return 0;
+        }
+        return total;
+      }
+
+      function updateStorageBars() {
+        const bytes = getLocalStorageUsageBytes();
+        const kb = Math.round(bytes / 1024);
+        const pct = Math.min(100, Math.round((bytes / MAX_STORAGE_BYTES) * 100));
+        const headerText = document.getElementById('headerStorageText');
+        if (headerText) headerText.textContent = `${pct}% (${kb} KB)`;
+        const modalText = document.getElementById('modalStorageUsageText');
+        if (modalText) modalText.textContent = `${kb} KB / 5,120 KB (${pct}%)`;
+        const modalBar = document.getElementById('modalStorageUsageBar');
+        if (modalBar) {
+          modalBar.style.width = `${pct}%`;
+          modalBar.className = `h-full rounded-full transition-all duration-300 ${pct >= 85 ? 'bg-rose-500' : pct >= 60 ? 'bg-amber-500' : 'bg-emerald-500'}`;
+        }
+      }
+
+      // -------------------- Load / Save State --------------------
+      function loadState() {
+        try {
+          const keys = [STORAGE_KEY, 'wairun_sales_checklist_v5', 'wairun_sales_checklist_v4', 'wairun_sales_checklist_v3', 'wairun_sales_checklist_v2', 'wairun_sales_checklist_v1'];
+          let raw = null;
+          for (const k of keys) {
+            raw = localStorage.getItem(k);
+            if (raw) break;
+          }
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed.items) && parsed.items.length > 0) {
+              state.items = parsed.items.map(it => Object.assign({ profileId: '', cols: {} }, it));
+              state.activeTab = parsed.activeTab || 'dec5';
+              state.dailyQty = parsed.dailyQty || {};
+              state.stockBalances = Object.assign(buildInitialStockBalances(), parsed.stockBalances || {});
+              state.stockSliders = Object.assign(buildInitialStockSliders(), parsed.stockSliders || {});
+              state.selectedStockProduct = parsed.selectedStockProduct || 'plain';
+              state.pnlEntries = Array.isArray(parsed.pnlEntries) && parsed.pnlEntries.length > 0
+                ? parsed.pnlEntries
+                : INITIAL_PNL_ENTRIES.map(e => Object.assign({}, e));
+              state.pnlChartMode = parsed.pnlChartMode === 'line' ? 'line' : 'bar';
+              state.promptPay = Object.assign({ target: '0613451173', amount: 0, note: 'ชำระค่าสินค้า ร้านวัยรุ่นสร้างตัว' }, parsed.promptPay || {});
+              state.profiles = Array.isArray(parsed.profiles) && parsed.profiles.length > 0 ? parsed.profiles : INITIAL_PROFILES.map(p => Object.assign({}, p));
+              state.columns = Array.isArray(parsed.columns) && parsed.columns.length > 0 ? parsed.columns : INITIAL_COLUMNS.map(c => Object.assign({}, c));
+              state.attachments = parsed.attachments || {};
+              state.targetProfiles = parsed.targetProfiles || {};
+              state.activeProfileId = parsed.activeProfileId || state.profiles[0].id;
+              state.ttsRate = Number(parsed.ttsRate || 1.0);
+              state.ttsVoiceURI = parsed.ttsVoiceURI || '';
+              state.autoRead = Boolean(parsed.autoRead);
+              return;
+            }
+          }
+        } catch (err) {
+          // Ignore errors
+        }
+        resetDefaultsInMemory();
+      }
+
+      function resetDefaultsInMemory() {
+        state.activeTab = 'dec5';
+        state.items = INITIAL_ITEMS.map(item => Object.assign({ cols: {} }, item));
+        state.dailyQty = {};
+        state.stockBalances = buildInitialStockBalances();
+        state.stockSliders = buildInitialStockSliders();
+        state.selectedStockProduct = 'plain';
+        state.pnlEntries = INITIAL_PNL_ENTRIES.map(e => Object.assign({}, e));
+        state.pnlChartMode = 'bar';
+        state.promptPay = { target: '0613451173', amount: 0, note: 'ชำระค่าสินค้า ร้านวัยรุ่นสร้างตัว' };
+        state.profiles = INITIAL_PROFILES.map(p => Object.assign({}, p));
+        state.columns = INITIAL_COLUMNS.map(c => Object.assign({}, c));
+        state.attachments = {};
+        state.targetProfiles = {};
+        state.activeProfileId = 'prof-sun';
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            activeTab: state.activeTab,
+            items: state.items,
+            dailyQty: state.dailyQty,
+            stockBalances: state.stockBalances,
+            stockSliders: state.stockSliders,
+            selectedStockProduct: state.selectedStockProduct,
+            pnlEntries: state.pnlEntries,
+            pnlChartMode: state.pnlChartMode,
+            promptPay: state.promptPay,
+            profiles: state.profiles,
+            columns: state.columns,
+            attachments: state.attachments,
+            targetProfiles: state.targetProfiles,
+            activeProfileId: state.activeProfileId,
+            ttsRate: state.ttsRate,
+            ttsVoiceURI: state.ttsVoiceURI,
+            autoRead: state.autoRead
+          }));
+        } catch (err) {
+          showToast('พื้นที่บันทึกเต็ม กรุณาลบรูปแนบขนาดใหญ่หรือสำรอง JSON', 'error');
+        }
+        updateStorageBars();
+      }
+
+      // -------------------- Helpers --------------------
+      function showToast(msg, type = 'success') {
+        const container = document.getElementById('toastContainer');
+        const el = document.createElement('div');
+        const colors = type === 'error'
+          ? 'bg-rose-600 text-white border-rose-500'
+          : type === 'info'
+          ? 'bg-slate-800 text-white border-slate-700'
+          : 'bg-emerald-600 text-white border-emerald-500';
+        el.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg border text-xs font-medium flex items-center gap-2 transition-all duration-200 ${colors}`;
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(-6px)';
+          setTimeout(() => el.remove(), 220);
+        }, 2600);
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function formatBaht(num) {
+        return Number(num || 0).toLocaleString('th-TH');
+      }
+
+      function getProfileById(id) {
+        return state.profiles.find(p => p.id === id) || null;
+      }
+
+      function getProfileColorClasses(color) {
+        switch (color) {
+          case 'indigo': return 'bg-indigo-100 text-indigo-800 border-indigo-200';
+          case 'amber': return 'bg-amber-100 text-amber-800 border-amber-200';
+          case 'rose': return 'bg-rose-100 text-rose-800 border-rose-200';
+          case 'sky': return 'bg-sky-100 text-sky-800 border-sky-200';
+          default: return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+        }
+      }
+
+      function getAttachmentCount(targetKey) {
+        const list = state.attachments[targetKey];
+        return Array.isArray(list) ? list.length : 0;
+      }
+
+      function getTotalAttachmentsCount() {
+        return Object.values(state.attachments).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
+      }
+
+      function getBadgeClass(statusText, checked) {
+        if (checked && (statusText === 'ค้างชำระ' || statusText === 'รอตรวจสอบ' || statusText === 'รอบันทึก')) {
+          return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+        }
+        if (statusText === 'หมดสต็อก' || statusText === 'ค้างชำระ' || statusText === 'นำออก') {
+          return 'bg-rose-100 text-rose-700 border-rose-200';
+        }
+        if (statusText === 'รอบันทึก' || statusText === 'รอตรวจสอบ' || statusText === 'รอสรุปขาย' || statusText === 'ใกล้หมด') {
+          return 'bg-amber-100 text-amber-800 border-amber-200';
+        }
+        if (statusText === 'รายจ่าย') {
+          return 'bg-slate-100 text-slate-700 border-slate-200';
+        }
+        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      }
+
+      // -------------------- TTS Engine --------------------
+      function populateVoices() {
+        const badge = document.getElementById('ttsStatusBadge');
+        if (!('speechSynthesis' in window)) {
+          if (badge) {
+            badge.textContent = 'เบราว์เซอร์ไม่รองรับเสียง TTS';
+            badge.classList.remove('hidden');
+          }
+          return;
+        }
+        voicesList = window.speechSynthesis.getVoices() || [];
+        const select = document.getElementById('ttsVoiceSelect');
+        if (!select) return;
+        const thaiVoices = voicesList.filter(v => (v.lang || '').toLowerCase().startsWith('th'));
+        const otherVoices = voicesList.filter(v => !(v.lang || '').toLowerCase().startsWith('th')).slice(0, 12);
+        const combined = thaiVoices.length ? [...thaiVoices, ...otherVoices] : voicesList.slice(0, 15);
+        select.innerHTML = `<option value="">เสียงภาษาไทยอัตโนมัติ${thaiVoices.length ? ` (${thaiVoices.length})` : ''}</option>` +
+          combined.map(v => `<option value="${escapeHtml(v.voiceURI)}">${escapeHtml(v.name)} (${escapeHtml(v.lang)})</option>`).join('');
+        select.value = state.ttsVoiceURI || '';
+        if (badge) {
+          if (voicesList.length > 0 && thaiVoices.length === 0) {
+            badge.textContent = '⚠ อุปกรณ์นี้ไม่มีเสียงภาษาไทย (th-TH)';
+            badge.classList.remove('hidden');
+          } else {
+            badge.classList.add('hidden');
+          }
+        }
+      }
+
+      function stopSpeech() {
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
+        document.querySelectorAll('.tts-speaking').forEach(el => el.classList.remove('tts-speaking'));
+      }
+
+      function speakText(text, triggerEl) {
+        if (!('speechSynthesis' in window)) {
+          showToast('เบราว์เซอร์นี้ไม่รองรับการอ่านออกเสียง TTS', 'error');
+          return;
+        }
+        const clean = String(text || '').replace(/\s+/g, ' ').trim();
+        if (!clean) return;
+        stopSpeech();
+        // ปลดล็อกเสียงบนมือถือ (iOS/Android)
+        try { window.speechSynthesis.resume(); } catch (e) {}
+
+        const utter = new SpeechSynthesisUtterance(clean);
+        utter.lang = 'th-TH';
+        utter.rate = state.ttsRate || 1.0;
+
+        if (state.ttsVoiceURI) {
+          const matched = voicesList.find(v => v.voiceURI === state.ttsVoiceURI);
+          if (matched) utter.voice = matched;
+        } else {
+          const thVoice = voicesList.find(v => (v.lang || '').toLowerCase().startsWith('th'));
+          if (thVoice) utter.voice = thVoice;
+        }
+
+        if (triggerEl) {
+          triggerEl.classList.add('tts-speaking');
+          utter.onend = () => triggerEl.classList.remove('tts-speaking');
+          utter.onerror = () => triggerEl.classList.remove('tts-speaking');
+        }
+        window.speechSynthesis.speak(utter);
+      }
+
+      function readAllInCurrentTab() {
+        if (state.activeTab === 'qrPromptPay') {
+          const amt = Number(state.promptPay.amount || 0);
+          speakText(amt > 0 ? `หน้าสร้างคิวอาร์โค้ดพร้อมเพย์ ยอดชำระ ${amt} บาท` : 'หน้าสร้างคิวอาร์โค้ดพร้อมเพย์ ยังไม่ได้ระบุจำนวนเงิน', document.getElementById('readAllTabBtn'));
+          return;
+        }
+        if (state.activeTab === 'profitChart') {
+          const totals = getPnlTotals();
+          speakText(`สรุปกราฟกำไรขาดทุนรวม รายรับ ${totals.rev} บาท รายจ่าย ${totals.exp} บาท สุทธิ ${totals.net} บาท คิดเป็น ${totals.margin.toFixed(1)} เปอร์เซ็นต์`, document.getElementById('readAllTabBtn'));
+          return;
+        }
+        const items = getFilteredItemsForTab(state.activeTab);
+        const tabName = TAB_LABELS[state.activeTab] || '';
+        const parts = [`หมวด ${tabName} มีทั้งหมด ${items.length} รายการ`];
+        items.forEach((it, idx) => {
+          const statusLabel = it.checked ? 'เช็กแล้ว' : it.statusText;
+          const amt = Number(it.amount) > 0 ? `${it.amount} บาท` : '';
+          parts.push(`รายการที่ ${idx + 1} ${it.title} ${it.detail || ''} ${amt} สถานะ ${statusLabel}`);
+        });
+        speakText(parts.join('. '), document.getElementById('readAllTabBtn'));
+        showToast('กำลังอ่านรายการทั้งแท็บ...');
+      }
+
+      // -------------------- P&L Data Helpers --------------------
+      function getPnlTotals() {
+        let rev = 0;
+        let exp = 0;
+        state.pnlEntries.forEach(e => {
+          rev += Number(e.revenue || 0);
+          exp += Number(e.expense || 0);
+        });
+        const net = rev - exp;
+        const margin = rev > 0 ? ((net / rev) * 100) : (exp > 0 ? -100 : 0);
+        return { rev, exp, net, margin };
+      }
+
+      function upsertTodayPnl(addRev, addExp, noteText) {
+        const label = 'วันนี้ (' + new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) + ')';
+        let entry = state.pnlEntries.find(e => e.label === label);
+        if (!entry) {
+          entry = { id: 'pnl-' + Date.now(), label, revenue: 0, expense: 0, note: noteText || 'บันทึกอัตโนมัติจากแถบเลื่อนสต็อก' };
+          state.pnlEntries.push(entry);
+        }
+        entry.revenue = Number(entry.revenue || 0) + Number(addRev || 0);
+        entry.expense = Number(entry.expense || 0) + Number(addExp || 0);
+        if (noteText) entry.note = noteText;
+      }
+
+      // -------------------- Stock Slider Component --------------------
+      function getStockSliderData(key) {
+        const prod = DAILY_PRODUCTS.find(p => p.key === key) || DAILY_PRODUCTS[0];
+        const base = Number(state.stockBalances[prod.key] ?? prod.defaultStock ?? 0);
+        const sl = state.stockSliders[prod.key] || { inQty: 0, outQty: 0 };
+        const inQty = Math.max(0, Math.min(100, Number(sl.inQty || 0)));
+        const outQty = Math.max(0, Math.min(100, Number(sl.outQty || 0)));
+        const remaining = base + inQty - outQty;
+        const saleValue = outQty * prod.price;
+        const stockValue = Math.max(0, remaining) * prod.price;
+        return { prod, base, inQty, outQty, remaining, saleValue, stockValue };
+      }
+
+      function renderStockSliderPanel() {
+        const { prod, base, inQty, outQty, remaining, saleValue, stockValue } = getStockSliderData(state.selectedStockProduct);
+        const isNegative = remaining < 0;
+        const remClass = isNegative ? 'text-rose-600' : remaining === 0 ? 'text-amber-600' : 'text-emerald-700';
+        const remBg = isNegative ? 'bg-rose-50 border-rose-200' : remaining === 0 ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200';
+        const ttsSummary = `สินค้า ${prod.name} ยอดยกมา ${base} ${prod.unit} นำเข้าเพิ่ม ${inQty} ${prod.unit} นำออกลด ${outQty} ${prod.unit} คงเหลือสุทธิ ${remaining} ${prod.unit} มูลค่านำออก ${saleValue} บาท มูลค่าสต็อกคงเหลือ ${stockValue} บาท`;
+
+        const productPills = DAILY_PRODUCTS.map(p => {
+          const isActive = p.key === prod.key;
+          const pSl = state.stockSliders[p.key] || { inQty: 0, outQty: 0 };
+          const hasChange = pSl.inQty > 0 || pSl.outQty > 0;
+          const pBase = Number(state.stockBalances[p.key] ?? p.defaultStock ?? 0);
+          return `
+            <button type="button" data-select-stock-prod="${escapeHtml(p.key)}" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 ${isActive ? 'bg-emerald-700 text-white border-emerald-800 shadow-sm' : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50'}">
+              <span>${escapeHtml(p.name)}</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] ${isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}">${pBase}</span>
+              ${hasChange ? `<span class="w-2 h-2 rounded-full bg-amber-400"></span>` : ''}
+            </button>
+          `;
+        }).join('');
+
+        return `
+          <div id="stockSliderSection" class="bg-white rounded-2xl border-2 border-emerald-200 shadow-sm p-4 sm:p-5 print-card">
+            <div class="flex flex-wrap items-start justify-between gap-2 mb-3">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">2 แถบเลื่อน</span>
+                  <h2 class="text-sm sm:text-base font-bold text-slate-900">แถบเลื่อนปรับค่าสต็อกสินค้า (นำเข้า / นำออก)</h2>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">เลื่อนด้วยนิ้วหรือกดปุ่ม − / + เพื่อปรับยอดรับเข้าและตัดสต็อกออก ระบบอัปเดตสี ยอดคงเหลือ และป้ายเตือนแบบเรียลไทม์</p>
+              </div>
+              <div class="flex items-center gap-1.5 no-print">
+                <button type="button" data-tts-text="${escapeHtml(ttsSummary)}" id="ttsStockBalanceBtn" class="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center gap-1 transition">
+                  <span>🔊</span><span>อ่านยอดคงเหลือ</span>
+                </button>
+                <button type="button" id="resetStockSliderBtn" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition">
+                  รีเซ็ตแถบ
+                </button>
+              </div>
+            </div>
+
+            <div class="flex gap-2 overflow-x-auto no-scrollbar pb-2 mb-3 border-b border-slate-100">
+              ${productPills}
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4 bg-slate-50 rounded-xl p-3 border border-slate-200">
+              <div>
+                <div class="text-sm font-bold text-slate-900">${escapeHtml(prod.name)} <span class="text-xs font-semibold text-emerald-700">(${prod.price} บ./${escapeHtml(prod.unit)})</span></div>
+                <div id="stockFormulaText" class="text-xs text-slate-500 mt-0.5">สูตรคำนวณ: <span class="font-semibold text-slate-700">ยอดยกมา (${base}) + นำเข้า (${inQty}) − นำออก (${outQty})</span></div>
+              </div>
+              <div class="text-right">
+                <div class="text-[11px] text-slate-500">ยอดคงเหลือสุทธิ</div>
+                <div id="stockLiveRemaining" class="text-xl font-extrabold ${remClass}">${remaining} <span class="text-xs font-semibold">${escapeHtml(prod.unit)}</span></div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+              <!-- Slider 1: Stock In (+) -->
+              <div class="rounded-2xl p-4 bg-emerald-50/70 border border-emerald-200 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <div class="text-xs font-bold text-emerald-900">แถบเลื่อนที่ 1: นำเข้า / เพิ่มสินค้า (+)</div>
+                    <div class="text-[11px] text-emerald-700">ต้มเพิ่ม / รับของเข้าสต็อก</div>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" data-slider-step="in" data-delta="-1" class="w-9 h-9 rounded-xl bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-lg shadow-sm active:scale-95 transition">−</button>
+                    <span id="sliderInVal" class="w-12 text-center text-lg font-extrabold text-emerald-700">+${inQty}</span>
+                    <button type="button" data-slider-step="in" data-delta="1" class="w-9 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-lg shadow-sm active:scale-95 transition">+</button>
+                  </div>
+                </div>
+                <input id="stockRangeIn" type="range" min="0" max="100" value="${inQty}" class="stock-slider stock-slider-in" aria-label="แถบเลื่อนนำเข้าเพิ่มสินค้า" />
+                <div class="flex justify-between text-[10px] font-semibold text-emerald-700/80">
+                  <span>0</span><span>25</span><span>50</span><span>75</span><span>100 ${escapeHtml(prod.unit)}</span>
+                </div>
+              </div>
+
+              <!-- Slider 2: Stock Out (-) -->
+              <div class="rounded-2xl p-4 bg-rose-50/70 border border-rose-200 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <div class="text-xs font-bold text-rose-900">แถบเลื่อนที่ 2: นำออก / ลดสินค้า (−)</div>
+                    <div class="text-[11px] text-rose-700">ขายหน้าร้าน / ตัดสต็อก / เบิกใช้</div>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" data-slider-step="out" data-delta="-1" class="w-9 h-9 rounded-xl bg-white hover:bg-rose-100 text-rose-800 border border-rose-300 font-bold text-lg shadow-sm active:scale-95 transition">−</button>
+                    <span id="sliderOutVal" class="w-12 text-center text-lg font-extrabold text-rose-600">−${outQty}</span>
+                    <button type="button" data-slider-step="out" data-delta="1" class="w-9 h-9 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-lg shadow-sm active:scale-95 transition">+</button>
+                  </div>
+                </div>
+                <input id="stockRangeOut" type="range" min="0" max="100" value="${outQty}" class="stock-slider stock-slider-out" aria-label="แถบเลื่อนนำออกลดสินค้า" />
+                <div class="flex justify-between text-[10px] font-semibold text-rose-700/80">
+                  <span>0</span><span>25</span><span>50</span><span>75</span><span>100 ${escapeHtml(prod.unit)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 items-stretch">
+              <div id="stockRemainingCard" class="rounded-xl border ${remBg} p-3 flex flex-col justify-center transition-colors">
+                <div class="text-[11px] font-medium text-slate-600">คงเหลือสุทธิ</div>
+                <div id="stockRemainingCardVal" class="text-base font-extrabold ${remClass}">${remaining} ${escapeHtml(prod.unit)}</div>
+                <div id="stockNegativeWarn" class="text-[10px] font-semibold text-rose-600 ${isNegative ? '' : 'hidden'}">⚠ สินค้าติดลบ</div>
+              </div>
+              <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col justify-center">
+                <div class="text-[11px] font-medium text-slate-600">มูลค่านำออก (ขาย)</div>
+                <div id="stockSaleValue" class="text-base font-bold text-slate-900">${formatBaht(saleValue)} ฿</div>
+              </div>
+              <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col justify-center">
+                <div class="text-[11px] font-medium text-slate-600">มูลค่าสต็อกคงเหลือ</div>
+                <div id="stockTotalValue" class="text-base font-bold text-teal-700">${formatBaht(stockValue)} ฿</div>
+              </div>
+              <button type="button" id="commitStockSliderBtn" class="rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-bold text-xs sm:text-sm p-3 shadow-md transition flex items-center justify-center gap-1.5 no-print">
+                <span>💾</span><span>บันทึกลงรายการ &amp; กราฟ</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      // -------------------- Render KPI & Mini P&L Card --------------------
+      function renderKpis() {
+        const debtItems = state.items.filter(i => i.tab === 'debts');
+        const debtUnchecked = debtItems.filter(i => !i.checked);
+        const remainingDebtSum = debtUnchecked.reduce((sum, i) => sum + Number(i.amount || 0), 0);
+
+        const kpis = [
+          {
+            key: 'kpi:sales5',
+            label: 'ยอดขายตามบิล (5 ธ.ค. 69)',
+            value: '2,890 ฿',
+            sub: 'ขายได้ 53 ชิ้น • คงเหลือ 22 ชิ้น',
+            valueCls: 'text-emerald-700',
+            tts: 'ยอดขายตามบิล วันที่ 5 ธันวาคม 2569 จำนวน 2,890 บาท ขายได้ 53 ชิ้น คงเหลือ 22 ชิ้น'
+          },
+          {
+            key: 'kpi:profit5',
+            label: 'กำไรสุทธิรอบ 5 ธ.ค. 69',
+            value: '2,790 ฿',
+            sub: 'หักค่าแรงต้มน้ำ 100 ฿ (บังติ้ง)',
+            valueCls: 'text-teal-700',
+            tts: 'กำไรสุทธิรอบ 5 ธันวาคม 2569 จำนวน 2,790 บาท หักค่าแรงต้มน้ำ 100 บาท ผู้เบิก บังติ้ง'
+          },
+          {
+            key: 'kpi:mix89',
+            label: 'ชุดผสมน้ำ (8–9 ธ.ค.)',
+            value: '770 ฿',
+            sub: '11 ชุด • สุทธิหลังหักกับข้าว 635 ฿',
+            valueCls: 'text-indigo-700',
+            tts: 'ยอดขายชุดผสมน้ำ วันที่ 8 ถึง 9 ธันวาคม จำนวน 11 ชุด รวม 770 บาท สุทธิหลังหักค่ากับข้าว 635 บาท'
+          },
+          {
+            key: 'kpi:debts',
+            label: `รายการค้าง / ลูกค้า (${debtItems.length} รายการ)`,
+            value: `${formatBaht(remainingDebtSum)} ฿`,
+            sub: `ยังไม่เช็ก ${debtUnchecked.length}/${debtItems.length} รายการ`,
+            valueCls: 'text-amber-600',
+            tts: `รายการค้างชำระและลูกค้า คงเหลือ ${remainingDebtSum} บาท ยังไม่เช็ก ${debtUnchecked.length} จาก ${debtItems.length} รายการ`
+          }
+        ];
+
+        const container = document.getElementById('kpiSection');
+        container.innerHTML = kpis.map(k => {
+          const attCount = getAttachmentCount(k.key);
+          const prof = getProfileById(state.targetProfiles[k.key] || '');
+          return `
+            <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm print-card flex flex-col justify-between gap-2">
+              <div>
+                <div class="flex items-start justify-between gap-1">
+                  <p class="text-[11px] font-medium text-slate-500">${escapeHtml(k.label)}</p>
+                  <div class="flex items-center gap-1 shrink-0 no-print">
+                    <button type="button" data-tts-text="${escapeHtml(k.tts)}" title="อ่านออกเสียงหัวข้อนี้" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-amber-100 text-[11px] flex items-center justify-center transition">🔊</button>
+                    <button type="button" data-open-file="${escapeHtml(k.key)}" data-file-label="${escapeHtml(k.label)}" title="แนบไฟล์ข้อมูล" class="px-1.5 h-6 rounded-lg bg-slate-100 hover:bg-emerald-100 text-[10px] font-semibold flex items-center gap-0.5 transition">📎${attCount > 0 ? attCount : ''}</button>
+                    <button type="button" data-open-profile="${escapeHtml(k.key)}" data-prof-label="${escapeHtml(k.label)}" title="ผูกโปรไฟล์" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-sky-100 text-[11px] flex items-center justify-center transition">👤</button>
+                  </div>
+                </div>
+                <p class="text-xl font-bold ${k.valueCls} mt-1">${escapeHtml(k.value)}</p>
+                <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(k.sub)}</p>
+              </div>
+              ${prof ? `<div class="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border self-start ${getProfileColorClasses(prof.color)}">👤 ${escapeHtml(prof.name)}</div>` : ''}
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderMiniPnlCard() {
+        const el = document.getElementById('miniPnlCard');
+        if (!el) return;
+        const { rev, exp, net, margin } = getPnlTotals();
+        const badgeCls = net >= 0 ? 'bg-emerald-100 text-emerald-800 border-emerald-200' : 'bg-rose-100 text-rose-700 border-rose-200';
+        const ttsMsg = `สรุปกำไรขาดทุนรวม รายรับ ${rev} บาท รายจ่าย ${exp} บาท ${net >= 0 ? 'กำไรสุทธิ' : 'ขาดทุนสุทธิ'} ${Math.abs(net)} บาท คิดเป็นอัตรา ${margin.toFixed(1)} เปอร์เซ็นต์`;
+        el.innerHTML = `
+          <div class="bg-gradient-to-r from-slate-900 via-emerald-950 to-teal-900 text-white rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-lg shrink-0">📈</div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-xs sm:text-sm font-bold">ภาพรวมอัตราขาดทุน / กำไรรายวัน</span>
+                  <span class="px-2 py-0.5 text-[10px] font-bold rounded-full border ${badgeCls}">${net >= 0 ? 'กำไร' : 'ขาดทุน'} ${margin.toFixed(1)}%</span>
+                </div>
+                <p class="text-[11px] text-emerald-100/90 mt-0.5">รายรับ ${formatBaht(rev)} ฿ • รายจ่าย ${formatBaht(exp)} ฿ • สุทธิ <strong class="${net >= 0 ? 'text-amber-300' : 'text-rose-300'}">${net > 0 ? '+' : ''}${formatBaht(net)} ฿</strong></p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" data-tts-text="${escapeHtml(ttsMsg)}" class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold border border-white/20 transition">🔊 ฟังสรุป</button>
+              <button type="button" id="openPnlFromMiniBtn" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold shadow-sm transition">เปิดดูกราฟเต็ม →</button>
+            </div>
+          </div>
+        `;
+        const openBtn = document.getElementById('openPnlFromMiniBtn');
+        if (openBtn) {
+          openBtn.addEventListener('click', () => {
+            state.activeTab = 'profitChart';
+            saveState();
+            render();
+          });
+        }
+        bindTtsAndQuickButtons(el);
+      }
+
+      function updateProgressAndHeader() {
+        const total = state.items.length;
+        const done = state.items.filter(i => i.checked).length;
+        const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+        document.getElementById('globalProgressText').textContent = `${done}/${total} รายการ (${pct}%)`;
+        document.getElementById('globalProgressBar').style.width = `${pct}%`;
+
+        const activeProf = getProfileById(state.activeProfileId) || state.profiles[0];
+        document.getElementById('activeProfileLabel').textContent = activeProf ? activeProf.name : 'โปรไฟล์';
+        document.getElementById('globalFilesCount').textContent = String(getTotalAttachmentsCount());
+
+        updateStorageBars();
+        renderKpis();
+        renderMiniPnlCard();
+      }
+
+      function getFilteredItemsForTab(tabName) {
+        const q = state.search.trim().toLowerCase();
+        return state.items.filter(item => {
+          if (item.tab !== tabName) return false;
+          if (state.statusFilter === 'pending' && item.checked) return false;
+          if (state.statusFilter === 'done' && !item.checked) return false;
+          if (q) {
+            const prof = getProfileById(item.profileId);
+            const colVals = item.cols ? Object.values(item.cols).join(' ') : '';
+            const hay = `${item.title} ${item.detail} ${item.statusText} ${item.section} ${prof ? prof.name : ''} ${colVals}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+      }
+
+      // -------------------- Render Profit/Loss Chart Tab --------------------
+      function renderProfitChartTab() {
+        const { rev, exp, net, margin } = getPnlTotals();
+        const isBar = state.pnlChartMode === 'bar';
+
+        const rowsHtml = state.pnlEntries.map((e, idx) => {
+          const eNet = Number(e.revenue || 0) - Number(e.expense || 0);
+          const eRate = Number(e.revenue) > 0 ? ((eNet / Number(e.revenue)) * 100) : (Number(e.expense) > 0 ? -100 : 0);
+          return `
+            <tr class="border-b border-slate-100 last:border-0 text-xs">
+              <td class="py-2.5 pr-2 font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(e.label)}</td>
+              <td class="py-2.5 px-2 text-right text-emerald-700 font-semibold">${formatBaht(e.revenue)}</td>
+              <td class="py-2.5 px-2 text-right text-rose-600 font-semibold">${formatBaht(e.expense)}</td>
+              <td class="py-2.5 px-2 text-right font-bold ${eNet >= 0 ? 'text-teal-700' : 'text-rose-700'}">${eNet > 0 ? '+' : ''}${formatBaht(eNet)}</td>
+              <td class="py-2.5 px-2 text-right font-semibold ${eRate >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${eRate.toFixed(1)}%</td>
+              <td class="py-2.5 pl-2 text-right no-print">
+                <button type="button" data-del-pnl="${idx}" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[10px] font-semibold">ลบ</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4 print-card">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm sm:text-base font-bold text-slate-900">📈 กราฟอัตราขาดทุน / กำไรรายวัน (Chart.js)</h2>
+                <p class="text-xs text-slate-500">สลับดูได้ทั้งกราฟแท่งยอดเงิน (บาท) และกราฟเส้นอัตราส่วนกำไร/ขาดทุน (%)</p>
+              </div>
+              <div class="flex items-center gap-1.5 no-print">
+                <button type="button" data-chart-mode="bar" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${isBar ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}">กราฟแท่ง (บาท)</button>
+                <button type="button" data-chart-mode="line" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${!isBar ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}">กราฟเส้นอัตรา (%)</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                <div class="text-emerald-800/80">รายรับรวม</div>
+                <div class="text-base font-bold text-emerald-700">${formatBaht(rev)} ฿</div>
+              </div>
+              <div class="p-3 rounded-xl bg-rose-50 border border-rose-200">
+                <div class="text-rose-800/80">รายจ่ายรวม</div>
+                <div class="text-base font-bold text-rose-600">${formatBaht(exp)} ฿</div>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="text-slate-600">กำไร/ขาดทุนสุทธิ</div>
+                <div class="text-base font-bold ${net >= 0 ? 'text-teal-700' : 'text-rose-700'}">${net > 0 ? '+' : ''}${formatBaht(net)} ฿</div>
+              </div>
+              <div class="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                <div class="text-amber-800/80">อัตราเฉลี่ย</div>
+                <div class="text-base font-bold ${margin >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${margin.toFixed(1)}%</div>
+              </div>
+            </div>
+
+            <div class="relative w-full h-64 sm:h-80 bg-slate-50 rounded-2xl p-3 border border-slate-200">
+              <canvas id="pnlChartCanvas"></canvas>
+            </div>
+
+            <!-- Add Daily P&L Entry Form -->
+            <form id="addPnlForm" class="bg-slate-50 rounded-xl p-3.5 border border-slate-200 grid grid-cols-1 sm:grid-cols-5 gap-2 items-end no-print">
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">วันที่ / รอบบิล *</label>
+                <input id="pnlLabelInput" type="text" required placeholder="เช่น 11 ธ.ค." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">รายรับ (฿)</label>
+                <input id="pnlRevInput" type="number" min="0" value="0" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">รายจ่าย (฿)</label>
+                <input id="pnlExpInput" type="number" min="0" value="0" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              </div>
+              <button type="submit" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">+ เพิ่มวันลงกราฟ</button>
+            </form>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-200 text-[11px] text-slate-500">
+                    <th class="py-2 pr-2">วันที่</th>
+                    <th class="py-2 px-2 text-right">รายรับ (฿)</th>
+                    <th class="py-2 px-2 text-right">รายจ่าย (฿)</th>
+                    <th class="py-2 px-2 text-right">สุทธิ (฿)</th>
+                    <th class="py-2 px-2 text-right">อัตรา (%)</th>
+                    <th class="py-2 pl-2 text-right no-print">จัดการ</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }
+
+      function mountPnlChart() {
+        const canvas = document.getElementById('pnlChartCanvas');
+        if (!canvas || typeof Chart === 'undefined') return;
+        if (pnlChartInstance) {
+          pnlChartInstance.destroy();
+          pnlChartInstance = null;
+        }
+        const labels = state.pnlEntries.map(e => e.label);
+        const revenues = state.pnlEntries.map(e => Number(e.revenue || 0));
+        const expenses = state.pnlEntries.map(e => Number(e.expense || 0));
+        const nets = state.pnlEntries.map(e => Number(e.revenue || 0) - Number(e.expense || 0));
+        const rates = state.pnlEntries.map(e => {
+          const r = Number(e.revenue || 0);
+          const x = Number(e.expense || 0);
+          return r > 0 ? Number((((r - x) / r) * 100).toFixed(1)) : (x > 0 ? -100 : 0);
+        });
+
+        if (state.pnlChartMode === 'bar') {
+          pnlChartInstance = new Chart(canvas, {
+            type: 'bar',
+            data: {
+              labels,
+              datasets: [
+                { label: 'รายรับ (฿)', data: revenues, backgroundColor: '#10b981', borderRadius: 6 },
+                { label: 'รายจ่าย (฿)', data: expenses, backgroundColor: '#f43f5e', borderRadius: 6 },
+                { label: 'กำไร/ขาดทุนสุทธิ (฿)', data: nets, backgroundColor: '#0284c7', borderRadius: 6 }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { position: 'top' } },
+              scales: { y: { beginAtZero: true } }
+            }
+          });
+        } else {
+          pnlChartInstance = new Chart(canvas, {
+            type: 'line',
+            data: {
+              labels,
+              datasets: [
+                {
+                  label: 'อัตราส่วนกำไร/ขาดทุน (%)',
+                  data: rates,
+                  borderColor: '#4f46e5',
+                  backgroundColor: 'rgba(79, 70, 229, 0.15)',
+                  borderWidth: 3,
+                  pointRadius: 5,
+                  fill: true,
+                  tension: 0.3
+                }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { position: 'top' } },
+              scales: {
+                y: {
+                  ticks: { callback: (v) => v + '%' }
+                }
+              }
+            }
+          });
+        }
+      }
+
+      // -------------------- Render PromptPay QR Tab --------------------
+      function renderQrTab() {
+        const calcTotal = DAILY_PRODUCTS.reduce((sum, p) => sum + (Math.max(0, Number(state.dailyQty[p.key] || 0)) * p.price), 0);
+        const debtUncheckedSum = state.items.filter(i => i.tab === 'debts' && !i.checked).reduce((s, i) => s + Number(i.amount || 0), 0);
+        const pp = state.promptPay || { target: '0613451173', amount: 0, note: 'ชำระค่าสินค้า ร้านวัยรุ่นสร้างตัว' };
+
+        return `
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4 print-card">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">📲 รับเงิน PromptPay QR Code (ออฟไลน์)</h2>
+                <p class="text-xs text-slate-500 mt-0.5">คำนวณมาตรฐาน EMVCo + CRC16 ในเบราว์เซอร์โดยไม่ต้องส่งข้อมูลออกนอกเครื่อง</p>
+              </div>
+
+              <div class="space-y-3">
+                <div>
+                  <label for="ppTargetInput" class="block text-xs font-semibold text-slate-700 mb-1">เบอร์โทรศัพท์พร้อมเพย์ (10 หลัก) หรือ เลขบัตร ปชช. (13 หลัก) *</label>
+                  <input id="ppTargetInput" type="text" value="${escapeHtml(pp.target)}" placeholder="0613451173" class="w-full px-3 py-2.5 text-sm font-semibold rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label for="ppAmountInput" class="block text-xs font-semibold text-slate-700 mb-1">จำนวนเงิน (บาท) — เว้นว่างหรือใส่ 0 เพื่อให้ลูกค้ากรอกเอง</label>
+                  <input id="ppAmountInput" type="number" min="0" step="0.01" value="${escapeHtml(pp.amount || '')}" placeholder="0.00" class="w-full px-3 py-2.5 text-lg font-extrabold text-emerald-700 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label for="ppNoteInput" class="block text-xs font-semibold text-slate-700 mb-1">บันทึกช่วยจำ (แสดงใต้ QR)</label>
+                  <input id="ppNoteInput" type="text" value="${escapeHtml(pp.note || '')}" placeholder="ชำระค่าสินค้า ร้านวัยรุ่นสร้างตัว" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+              </div>
+
+              <div class="space-y-2 pt-1 no-print">
+                <div class="text-[11px] font-semibold text-slate-500">ดึงยอดอัตโนมัติ:</div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" id="pullTodaySalesQrBtn" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold transition">ยอดขายวันนี้ (${formatBaht(calcTotal)} ฿)</button>
+                  <button type="button" id="pullDebtsQrBtn" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold transition">ยอดค้างชำระ (${formatBaht(debtUncheckedSum)} ฿)</button>
+                  <button type="button" id="pullBill5QrBtn" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">บิล 5 ธ.ค. (2,890 ฿)</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border-2 border-emerald-200 shadow-sm p-5 flex flex-col items-center justify-center text-center space-y-3 print-card">
+              <div class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">THAI QR PAYMENT • พร้อมเพย์</div>
+              <div id="qrCanvasWrap" class="p-4 bg-white rounded-2xl border border-slate-200 shadow-inner min-h-[232px] flex items-center justify-center"></div>
+              <div>
+                <div id="qrDisplayAmount" class="text-2xl font-extrabold text-emerald-700">${Number(pp.amount) > 0 ? Number(pp.amount).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ฿' : 'ระบุยอดตอนสแกน'}</div>
+                <div id="qrDisplayTarget" class="text-xs text-slate-500 mt-0.5">พร้อมเพย์: ${escapeHtml(pp.target || '-')}</div>
+                <div id="qrDisplayNote" class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(pp.note || '')}</div>
+              </div>
+              <div class="flex flex-wrap justify-center gap-2 pt-2 w-full no-print">
+                <button type="button" id="openFullQrBtn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow transition">⛶ แสดงเต็มหน้าจอ</button>
+                <button type="button" id="downloadQrBtn" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow transition">⬇ บันทึกรูป QR</button>
+                <button type="button" id="ttsQrBtn" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold transition">🔊 อ่านยอดรับเงิน</button>
+              </div>
+              <div class="flex flex-wrap justify-center gap-2 pt-2 border-t border-slate-100 w-full no-print">
+                <span class="text-[10px] text-slate-400 w-full">ทางเลือกสำรอง (เปิดเว็บภายนอก):</span>
+                <a href="https://promptpay.io" target="_blank" rel="noopener noreferrer" class="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium transition">เปิด PromptPay.io ↗</a>
+                <a href="https://genqrcode.com/th/promptpay" target="_blank" rel="noopener noreferrer" class="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium transition">เปิด genqrcode.com ↗</a>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function drawQrInto(containerId, size = 200) {
+        const wrap = document.getElementById(containerId);
+        if (!wrap) return;
+        const payload = generatePromptPayPayload(state.promptPay.target, state.promptPay.amount);
+        wrap.innerHTML = '';
+        if (!payload) {
+          wrap.innerHTML = `<div class="text-xs text-rose-600 font-semibold px-4">กรุณากรอกเบอร์โทร 10 หลัก หรือเลขบัตร ปชช. 13 หลักให้ถูกต้อง</div>`;
+          return;
+        }
+        if (typeof QRCode === 'undefined') {
+          wrap.innerHTML = `<div class="text-xs text-amber-700">ไม่สามารถโหลดไลบรารี QR Code ได้ (โปรดเชื่อมต่ออินเทอร์เน็ตครั้งแรก)</div>`;
+          return;
+        }
+        new QRCode(wrap, {
+          text: payload,
+          width: size,
+          height: size,
+          colorDark: '#0f172a',
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      }
+
+      function refreshPromptPayPreview() {
+        drawQrInto('qrCanvasWrap', 200);
+        const amt = Number(state.promptPay.amount || 0);
+        const amtEl = document.getElementById('qrDisplayAmount');
+        const tgtEl = document.getElementById('qrDisplayTarget');
+        const noteEl = document.getElementById('qrDisplayNote');
+        if (amtEl) amtEl.textContent = amt > 0 ? amt.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ฿' : 'ระบุยอดตอนสแกน';
+        if (tgtEl) tgtEl.textContent = `พร้อมเพย์: ${state.promptPay.target || '-'}`;
+        if (noteEl) noteEl.textContent = state.promptPay.note || '';
+      }
+
+      function openFullQrModal(amountOverride, noteOverride) {
+        if (typeof amountOverride === 'number') {
+          state.promptPay.amount = amountOverride;
+        }
+        if (typeof noteOverride === 'string') {
+          state.promptPay.note = noteOverride;
+        }
+        saveState();
+        const amt = Number(state.promptPay.amount || 0);
+        document.getElementById('fullQrNote').textContent = state.promptPay.note || 'สแกนเพื่อชำระเงิน';
+        document.getElementById('fullQrAmountText').textContent = amt > 0 ? amt.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ฿' : 'กรอกยอดเอง';
+        document.getElementById('fullQrTargetText').textContent = `พร้อมเพย์: ${state.promptPay.target || '-'}`;
+        drawQrInto('fullQrCanvasWrap', 230);
+        const modal = document.getElementById('fullQrModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      // -------------------- Render Summary Banner --------------------
+      function renderSummaryBanner(tabName) {
+        if (tabName === 'dec5') {
+          const ttsMsg = 'สรุปการกระทบยอดเงิน 5 ธันวาคม 2569 คงเหลือก่อนปรับปรุง 6,890 บาท บวกรายรับรอบวัน 2,890 บาท กำไรเฉพาะรอบวัน 2,790 บาท คงเหลือสะสมสุทธิ 9,780 บาท';
+          return `
+            <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 print-card">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <h2 class="text-sm font-bold text-emerald-900">สรุปการกระทบยอดเงิน (5 ธ.ค. 2569)</h2>
+                <div class="flex items-center gap-1.5 no-print">
+                  <button type="button" data-tts-text="${escapeHtml(ttsMsg)}" class="px-2 py-1 rounded-lg bg-white border border-emerald-200 hover:bg-amber-50 text-xs font-medium">🔊 อ่านสรุป</button>
+                  <button type="button" data-open-file="banner:dec5" data-file-label="สรุปกระทบยอด 5 ธ.ค. 2569" class="px-2 py-1 rounded-lg bg-white border border-emerald-200 hover:bg-emerald-100 text-xs font-medium">📎 ไฟล์${getAttachmentCount('banner:dec5') ? ` (${getAttachmentCount('banner:dec5')})` : ''}</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div class="bg-white rounded-xl p-2.5 border border-emerald-100">
+                  <div class="text-slate-500">คงเหลือก่อนปรับปรุง</div>
+                  <div class="font-bold text-slate-900 text-sm mt-0.5">6,890 ฿</div>
+                  <div class="text-[11px] text-slate-400">รับ 9,400 • จ่าย 2,510</div>
+                </div>
+                <div class="bg-white rounded-xl p-2.5 border border-emerald-100">
+                  <div class="text-slate-500">(+) รายรับรอบวัน 5 ธ.ค.</div>
+                  <div class="font-bold text-emerald-700 text-sm mt-0.5">+2,890 ฿</div>
+                  <div class="text-[11px] text-slate-400">ตามบิลเงินสด</div>
+                </div>
+                <div class="bg-white rounded-xl p-2.5 border border-emerald-100">
+                  <div class="text-slate-500">กำไรเฉพาะรอบวัน</div>
+                  <div class="font-bold text-teal-700 text-sm mt-0.5">2,790 ฿</div>
+                  <div class="text-[11px] text-slate-400">2,890 - ค่าแรง 100</div>
+                </div>
+                <div class="bg-emerald-700 text-white rounded-xl p-2.5">
+                  <div class="text-emerald-100">คงเหลือสะสมสุทธิ</div>
+                  <div class="font-bold text-sm mt-0.5">9,780 ฿</div>
+                  <div class="text-[11px] text-emerald-200">หลังบันทึกรายรับครบ</div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+        if (tabName === 'daily810') {
+          const ttsMsg = 'สรุปรวม 3 วัน วันที่ 8 ถึง 10 ธันวาคม ชุดผสมน้ำรวม 11 ชุด ยอดขาย 770 บาท ค่ากับข้าว 135 บาท เงินสดสุทธิ 635 บาท อัตรากำไร 82.5 เปอร์เซ็นต์';
+          return `
+            <div class="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 print-card">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <h2 class="text-sm font-bold text-indigo-900">สรุปรวม 3 วัน (วันที่ 8–10 ธ.ค.)</h2>
+                <div class="flex items-center gap-1.5 no-print">
+                  <button type="button" data-tts-text="${escapeHtml(ttsMsg)}" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 hover:bg-amber-50 text-xs font-medium">🔊 อ่านสรุป</button>
+                  <button type="button" data-open-file="banner:daily810" data-file-label="สรุปรวม 8–10 ธ.ค." class="px-2 py-1 rounded-lg bg-white border border-indigo-200 hover:bg-indigo-100 text-xs font-medium">📎 ไฟล์${getAttachmentCount('banner:daily810') ? ` (${getAttachmentCount('banner:daily810')})` : ''}</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div class="bg-white rounded-xl p-2.5 border border-indigo-100">
+                  <div class="text-slate-500">ชุดผสมน้ำรวม</div>
+                  <div class="font-bold text-slate-900 text-sm mt-0.5">11 ชุด (770 ฿)</div>
+                  <div class="text-[11px] text-slate-400">วันที่ 8: 6 • วันที่ 9: 5</div>
+                </div>
+                <div class="bg-white rounded-xl p-2.5 border border-indigo-100">
+                  <div class="text-slate-500">ค่าใช้จ่าย (กับข้าว)</div>
+                  <div class="font-bold text-rose-700 text-sm mt-0.5">135 ฿</div>
+                  <div class="text-[11px] text-slate-400">100 + 35 บาท</div>
+                </div>
+                <div class="bg-white rounded-xl p-2.5 border border-indigo-100">
+                  <div class="text-slate-500">เงินสดสุทธิ</div>
+                  <div class="font-bold text-emerald-700 text-sm mt-0.5">635 ฿</div>
+                  <div class="text-[11px] text-slate-400">อัตรากำไร 82.5%</div>
+                </div>
+                <div class="bg-white rounded-xl p-2.5 border border-indigo-100">
+                  <div class="text-slate-500">สินค้าหลักขายสะสม</div>
+                  <div class="font-bold text-indigo-700 text-sm mt-0.5">68 ชิ้น</div>
+                  <div class="text-[11px] text-slate-400">ไม่ผสม 36 • ผสม 23 • ยา 9</div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+        if (tabName === 'debts') {
+          const allDebts = state.items.filter(i => i.tab === 'debts');
+          const totalSum = allDebts.reduce((s, i) => s + Number(i.amount || 0), 0);
+          const paidSum = allDebts.filter(i => i.checked).reduce((s, i) => s + Number(i.amount || 0), 0);
+          const ttsMsg = `เช็กลิสต์ยอดค้างชำระและรายการลูกค้า เก็บหรือเช็กแล้ว ${paidSum} บาท คงเหลือค้าง ${totalSum - paidSum} บาท`;
+          return `
+            <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 print-card flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h2 class="text-sm font-bold text-amber-900">เช็กลิสต์ยอดค้างชำระ &amp; รายการลูกค้า</h2>
+                  <button type="button" data-tts-text="${escapeHtml(ttsMsg)}" class="px-2 py-0.5 rounded-lg bg-white border border-amber-200 hover:bg-amber-100 text-[11px] font-medium no-print">🔊 อ่านสรุป</button>
+                  <button type="button" data-open-file="banner:debts" data-file-label="เช็กลิสต์ยอดค้างชำระ" class="px-2 py-0.5 rounded-lg bg-white border border-amber-200 hover:bg-amber-100 text-[11px] font-medium no-print">📎 ไฟล์${getAttachmentCount('banner:debts') ? ` (${getAttachmentCount('banner:debts')})` : ''}</button>
+                </div>
+                <p class="text-xs text-amber-800/80 mt-0.5">กดปุ่ม 📲 QR หลังแต่ละรายการ เพื่อแสดงคิวอาร์โค้ดพร้อมเพย์ทวงยอดเฉพาะรายได้ทันที</p>
+              </div>
+              <div class="flex gap-3 text-xs">
+                <div class="bg-white rounded-xl px-3 py-2 border border-amber-200 text-center">
+                  <div class="text-slate-500">เก็บ/เช็กแล้ว</div>
+                  <div class="font-bold text-emerald-700 text-sm">${formatBaht(paidSum)} ฿</div>
+                </div>
+                <div class="bg-white rounded-xl px-3 py-2 border border-amber-200 text-center">
+                  <div class="text-slate-500">คงเหลือค้าง</div>
+                  <div class="font-bold text-rose-600 text-sm">${formatBaht(totalSum - paidSum)} ฿</div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+        if (tabName === 'template') {
+          const sliderPanelHtml = renderStockSliderPanel();
+          const calcTotal = DAILY_PRODUCTS.reduce((sum, p) => sum + (Math.max(0, Number(state.dailyQty[p.key] || 0)) * p.price), 0);
+          const rows = DAILY_PRODUCTS.map(p => {
+            const q = Math.max(0, Number(state.dailyQty[p.key] || 0));
+            const sub = q * p.price;
+            const curStock = Number(state.stockBalances[p.key] ?? p.defaultStock ?? 0);
+            const rowTts = `${p.name} ราคา ${p.price} บาทต่อ${p.unit} ขายได้ ${q} ${p.unit} รวม ${sub} บาท`;
+            const attCount = getAttachmentCount(`prod:${p.key}`);
+            return `
+              <div class="flex items-center justify-between gap-2 py-2.5 border-b border-slate-100 last:border-0">
+                <div class="min-w-0 flex items-center gap-2">
+                  <button type="button" data-tts-text="${escapeHtml(rowTts)}" title="อ่านรายการสินค้านี้" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-amber-100 text-xs flex items-center justify-center shrink-0 no-print">🔊</button>
+                  <div class="min-w-0">
+                    <div class="text-sm font-semibold text-slate-800">${escapeHtml(p.name)} <span class="text-xs font-medium text-emerald-700">(${p.price} บ./${p.unit})</span></div>
+                    <div class="text-[11px] text-slate-500 flex items-center gap-2 flex-wrap">
+                      <span>สต็อกคงเหลือ ${curStock} ${p.unit}</span>
+                      <button type="button" data-open-file="prod:${escapeHtml(p.key)}" data-file-label="สินค้า: ${escapeHtml(p.name)}" class="text-emerald-700 hover:underline no-print">📎 ไฟล์${attCount > 0 ? ` (${attCount})` : ''}</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <div class="flex items-center border border-slate-300 rounded-xl overflow-hidden bg-slate-50">
+                    <button type="button" data-qty-action="dec" data-product="${p.key}" class="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-200 font-bold text-base">−</button>
+                    <input type="number" min="0" value="${q}" data-qty-input="${p.key}" class="w-12 h-8 text-center text-sm font-semibold bg-white border-x border-slate-200 focus:outline-none" />
+                    <button type="button" data-qty-action="inc" data-product="${p.key}" class="w-8 h-8 flex items-center justify-center text-emerald-700 hover:bg-emerald-100 font-bold text-base">+</button>
+                  </div>
+                  <div class="w-20 text-right text-sm font-bold text-slate-800">${formatBaht(sub)} ฿</div>
+                </div>
+              </div>
+            `;
+          }).join('');
+          return sliderPanelHtml + `
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 print-card mt-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                  <h2 class="text-sm font-bold text-slate-900">4. คิดยอดขายหน้าร้านประจำวัน (8 รายการสินค้า)</h2>
+                  <p class="text-xs text-slate-500">กด − / + เพื่อนับจำนวนที่ขายได้จริงวันนี้ ระบบคำนวณยอดรวมให้อัตโนมัติ</p>
+                </div>
+                <div class="flex items-center gap-1.5 no-print flex-wrap">
+                  <button type="button" data-tts-text="รวมยอดขายหน้าร้านทั้งหมดวันนี้ ${calcTotal} บาท" class="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold">🔊 อ่านยอดรวม</button>
+                  <button type="button" id="openQrTodayCalcBtn" class="px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-semibold">📲 QR รับยอดนี้</button>
+                  <button type="button" id="resetCalcBtn" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 transition">ล้างตัวเลขขาย</button>
+                </div>
+              </div>
+              <div>${rows}</div>
+              <div class="mt-3 pt-3 border-t border-slate-200 flex items-center justify-between">
+                <span class="text-sm font-semibold text-slate-700">รวมยอดขายหน้าร้านทั้งหมด</span>
+                <span class="text-lg font-extrabold text-emerald-700">${formatBaht(calcTotal)} บาท</span>
+              </div>
+            </div>
+          `;
+        }
+        return '';
+      }
+
+      function renderActiveColumnsBar() {
+        const enabledCols = state.columns.filter(c => c.enabled);
+        const chips = enabledCols.map(c => {
+          const attCount = getAttachmentCount(`col:${c.id}`);
+          const prof = getProfileById(state.targetProfiles[`col:${c.id}`] || '');
+          return `
+            <div class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+              <span class="font-semibold text-slate-700">${escapeHtml(c.label)}</span>
+              ${prof ? `<span class="text-[10px] px-1.5 py-0.5 rounded-full border ${getProfileColorClasses(prof.color)}">${escapeHtml(prof.name)}</span>` : ''}
+              <button type="button" data-tts-text="คอลัมน์ ${escapeHtml(c.label)}" class="hover:scale-110 transition">🔊</button>
+              <button type="button" data-open-profile="col:${escapeHtml(c.id)}" data-prof-label="คอลัมน์: ${escapeHtml(c.label)}" class="hover:scale-110 transition">👤</button>
+              <button type="button" data-open-file="col:${escapeHtml(c.id)}" data-file-label="คอลัมน์: ${escapeHtml(c.label)}" class="hover:scale-110 transition">📎${attCount > 0 ? `<span class="text-[10px] font-bold text-emerald-700">${attCount}</span>` : ''}</button>
+            </div>
+          `;
+        }).join('');
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap items-center gap-2 no-print">
+            <span class="text-[11px] font-bold text-slate-500 mr-1">คอลัมน์ที่แสดง:</span>
+            ${chips}
+            <button type="button" data-open-col-quick="1" class="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200 transition">+ เพิ่มคอลัมน์</button>
+          </div>
+        `;
+      }
+
+      // -------------------- Main Render --------------------
+      function render() {
+        updateProgressAndHeader();
+
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+          if (btn.dataset.tab === state.activeTab) {
+            btn.classList.add('tab-btn-active');
+            btn.classList.remove('bg-white', 'text-slate-700', 'border-slate-200');
+          } else {
+            btn.classList.remove('tab-btn-active');
+            btn.classList.add('bg-white', 'text-slate-700', 'border-slate-200');
+          }
+        });
+
+        const container = document.getElementById('tabContent');
+
+        if (state.activeTab === 'profitChart') {
+          container.innerHTML = renderProfitChartTab();
+          mountPnlChart();
+          bindDynamicEvents();
+          return;
+        }
+
+        if (state.activeTab === 'qrPromptPay') {
+          container.innerHTML = renderQrTab();
+          refreshPromptPayPreview();
+          bindDynamicEvents();
+          return;
+        }
+
+        const bannerHtml = renderSummaryBanner(state.activeTab);
+        const colsBarHtml = renderActiveColumnsBar();
+        const items = getFilteredItemsForTab(state.activeTab);
+        const customCols = state.columns.filter(c => !c.builtIn && c.enabled);
+        const showProfileCol = state.columns.some(c => c.id === 'col-profile' && c.enabled);
+        const showFileCol = state.columns.some(c => c.id === 'col-file' && c.enabled);
+        const showAmountCol = state.columns.some(c => c.id === 'col-amount' && c.enabled);
+
+        if (items.length === 0) {
+          container.innerHTML = bannerHtml + colsBarHtml + `
+            <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center">
+              <p class="text-sm font-semibold text-slate-700">ไม่พบรายการที่ตรงกับเงื่อนไขการค้นหา</p>
+              <p class="text-xs text-slate-500 mt-1">ลองเปลี่ยนคำค้นหาหรือเลือกตัวกรอง "ทั้งหมด"</p>
+            </div>
+          `;
+          bindDynamicEvents();
+          return;
+        }
+
+        const groups = {};
+        items.forEach(item => {
+          if (!groups[item.section]) groups[item.section] = [];
+          groups[item.section].push(item);
+        });
+
+        const sectionsHtml = Object.keys(groups).map(sec => {
+          const list = groups[sec];
+          const secKey = `sec:${sec}`;
+          const secDone = list.filter(i => i.checked).length;
+          const secTotal = list.length;
+          const secAmount = list.reduce((s, i) => s + Number(i.amount || 0), 0);
+          const secAttCount = getAttachmentCount(secKey);
+          const secProf = getProfileById(state.targetProfiles[secKey] || '');
+
+          const secTts = `${sec} มี ${secTotal} รายการ ทำเสร็จแล้ว ${secDone} รายการ${secAmount > 0 ? ` ยอดรวม ${secAmount} บาท` : ''}`;
+
+          const rowsHtml = list.map(item => {
+            const badgeCls = getBadgeClass(item.statusText, item.checked);
+            const displayStatus = item.checked && (item.statusText === 'ค้างชำระ' || item.statusText === 'รอตรวจสอบ' || item.statusText === 'รอบันทึก')
+              ? 'เช็กแล้ว ✓'
+              : item.statusText;
+            const prof = getProfileById(item.profileId);
+            const itemAttCount = getAttachmentCount(`item:${item.id}`);
+            const itemTts = `${item.title}. ${item.detail || ''}. ${Number(item.amount) > 0 ? 'จำนวนเงิน ' + item.amount + ' บาท.' : ''} สถานะ ${displayStatus}`;
+            const qrBtnHtml = Number(item.amount) > 0
+              ? `<button type="button" data-item-qr="${Number(item.amount)}" data-item-qr-note="${escapeHtml(item.title)}" title="สร้าง QR Code รับเงินรายการนี้" class="px-1.5 h-7 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[10px] font-bold flex items-center gap-0.5 transition">📲 QR</button>`
+              : '';
+            const deleteBtn = item.custom
+              ? `<button type="button" data-delete-id="${escapeHtml(item.id)}" class="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition no-print" title="ลบรายการ">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7h6m2 0H7"/></svg>
+                </button>`
+              : '';
+
+            const customColsHtml = customCols.length > 0
+              ? `<div class="mt-2 pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 no-print">
+                  ${customCols.map(c => {
+                    const val = (item.cols && item.cols[c.id]) ? item.cols[c.id] : '';
+                    return `
+                      <label class="flex items-center gap-1.5 text-[11px]">
+                        <span class="font-semibold text-slate-500 shrink-0">${escapeHtml(c.label)}:</span>
+                        <input type="text" data-col-item="${escapeHtml(item.id)}" data-col-id="${escapeHtml(c.id)}" value="${escapeHtml(val)}" placeholder="กรอกข้อมูล..." class="flex-1 min-w-0 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 text-xs" />
+                      </label>
+                    `;
+                  }).join('')}
+                </div>`
+              : '';
+
+            return `
+              <div class="check-row rounded-xl border border-slate-200 bg-white p-3 hover:border-emerald-300 ${item.checked ? 'is-checked' : ''}">
+                <div class="flex items-start sm:items-center gap-3">
+                  <input type="checkbox" data-toggle-id="${escapeHtml(item.id)}" ${item.checked ? 'checked' : ''} class="mt-0.5 sm:mt-0 w-5 h-5 rounded-md accent-emerald-600 shrink-0 cursor-pointer" />
+                  <div class="flex-1 min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="item-title text-sm font-semibold text-slate-900">${escapeHtml(item.title)}</span>
+                      <span class="px-2 py-0.5 text-[10px] font-medium rounded-full border ${badgeCls}">${escapeHtml(displayStatus)}</span>
+                      ${showProfileCol && prof ? `<span class="px-2 py-0.5 text-[10px] font-medium rounded-full border ${getProfileColorClasses(prof.color)}">👤 ${escapeHtml(prof.name)}</span>` : ''}
+                    </div>
+                    ${item.detail ? `<p class="text-xs text-slate-500 mt-0.5">${escapeHtml(item.detail)}</p>` : ''}
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                    ${showAmountCol && Number(item.amount) > 0 ? `<span class="text-sm font-bold text-slate-900 whitespace-nowrap">${formatBaht(item.amount)} ฿</span>` : ''}
+                    <div class="flex items-center gap-1 no-print">
+                      ${qrBtnHtml}
+                      <button type="button" data-tts-text="${escapeHtml(itemTts)}" title="อ่านออกเสียงรายการนี้" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-amber-100 text-xs flex items-center justify-center transition">🔊</button>
+                      ${showProfileCol ? `<button type="button" data-open-profile="item:${escapeHtml(item.id)}" data-prof-label="${escapeHtml(item.title)}" title="ผูกโปรไฟล์" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-sky-100 text-xs flex items-center justify-center transition">👤</button>` : ''}
+                      ${showFileCol ? `<button type="button" data-open-file="item:${escapeHtml(item.id)}" data-file-label="${escapeHtml(item.title)}" title="แนบไฟล์ข้อมูล" class="px-1.5 h-7 rounded-lg bg-slate-100 hover:bg-emerald-100 text-[11px] font-semibold flex items-center gap-0.5 transition">📎${itemAttCount > 0 ? itemAttCount : ''}</button>` : ''}
+                      ${deleteBtn}
+                    </div>
+                  </div>
+                </div>
+                ${customColsHtml}
+              </div>
+            `;
+          }).join('');
+
+          return `
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 print-card">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-100">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h3 class="text-sm font-bold text-slate-900">${escapeHtml(sec)}</h3>
+                  ${secProf ? `<span class="px-2 py-0.5 text-[10px] font-medium rounded-full border ${getProfileColorClasses(secProf.color)}">👤 ${escapeHtml(secProf.name)}</span>` : ''}
+                </div>
+                <div class="flex items-center gap-1.5 text-xs flex-wrap">
+                  <button type="button" data-tts-text="${escapeHtml(secTts)}" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold no-print">🔊 อ่านหัวข้อ</button>
+                  <button type="button" data-open-profile="${escapeHtml(secKey)}" data-prof-label="${escapeHtml(sec)}" class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-medium no-print">👤 โปรไฟล์</button>
+                  <button type="button" data-open-file="${escapeHtml(secKey)}" data-file-label="${escapeHtml(sec)}" class="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-medium no-print">📎 ไฟล์${secAttCount > 0 ? ` (${secAttCount})` : ''}</button>
+                  ${secAmount > 0 ? `<span class="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold">รวม ${formatBaht(secAmount)} ฿</span>` : ''}
+                  <span class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-semibold">${secDone}/${secTotal} เสร็จ</span>
+                </div>
+              </div>
+              <div class="space-y-2">${rowsHtml}</div>
+            </div>
+          `;
+        }).join('');
+
+        container.innerHTML = bannerHtml + colsBarHtml + sectionsHtml;
+        bindDynamicEvents();
+      }
+
+      // -------------------- Modals (Profile / File / Column / Confirm / Add) --------------------
+      function openProfileModal(targetKey, targetLabel) {
+        currentProfileTargetKey = targetKey || null;
+        currentProfileTargetLabel = targetLabel || '';
+        document.getElementById('profileModalTitle').textContent = currentProfileTargetKey ? 'ผูกโปรไฟล์กับหัวข้อ / รายการ' : 'จัดการโปรไฟล์ร้าน / ผู้ดูแล / ลูกค้า';
+        document.getElementById('profileModalSub').textContent = currentProfileTargetKey ? `เป้าหมาย: ${currentProfileTargetLabel}` : 'เลือกโปรไฟล์ที่ใช้งานอยู่ หรือเพิ่มโปรไฟล์ใหม่พร้อมรูปภาพ';
+        renderProfileList();
+        const modal = document.getElementById('profileModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function closeProfileModal() {
+        const modal = document.getElementById('profileModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+
+      function renderProfileList() {
+        const listEl = document.getElementById('profileListContainer');
+        const currentAssignedId = currentProfileTargetKey
+          ? (currentProfileTargetKey.startsWith('item:') ? (state.items.find(i => i.id === currentProfileTargetKey.slice(5))?.profileId || '') : (state.targetProfiles[currentProfileTargetKey] || ''))
+          : state.activeProfileId;
+
+        const clearBtn = currentProfileTargetKey ? `<button type="button" data-select-prof="" class="w-full text-left px-3 py-2 rounded-xl border border-dashed border-slate-300 text-xs text-slate-600 hover:bg-slate-50 transition">ไม่ผูกโปรไฟล์ (ล้างออก)</button>` : '';
+        listEl.innerHTML = clearBtn + state.profiles.map(p => {
+          const isSelected = p.id === currentAssignedId;
+          const avatarHtml = p.avatar
+            ? `<img src="${escapeHtml(p.avatar)}" alt="${escapeHtml(p.name)}" class="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0" />`
+            : `<div class="w-9 h-9 rounded-full border flex items-center justify-center font-bold text-xs shrink-0 ${getProfileColorClasses(p.color)}">${escapeHtml((p.name || '?').slice(0, 2))}</div>`;
+          return `
+            <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border ${isSelected ? 'border-emerald-500 bg-emerald-50/70' : 'border-slate-200 bg-white'}">
+              <button type="button" data-select-prof="${escapeHtml(p.id)}" class="flex items-center gap-2.5 flex-1 min-w-0 text-left">
+                ${avatarHtml}
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(p.name)} ${isSelected ? '<span class="text-emerald-700">✓</span>' : ''}</div>
+                  <div class="text-[11px] text-slate-500 truncate">${escapeHtml(p.role)}${p.note ? ' • ' + escapeHtml(p.note) : ''}</div>
+                </div>
+              </button>
+              <button type="button" data-tts-text="โปรไฟล์ ${escapeHtml(p.name)} บทบาท ${escapeHtml(p.role)}" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-amber-100 text-xs flex items-center justify-center shrink-0">🔊</button>
+            </div>
+          `;
+        }).join('');
+
+        listEl.querySelectorAll('[data-select-prof]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const pid = btn.dataset.selectProf;
+            if (!currentProfileTargetKey) {
+              state.activeProfileId = pid || state.profiles[0].id;
+              showToast('เปลี่ยนโปรไฟล์ที่ใช้งานแล้ว');
+            } else if (currentProfileTargetKey.startsWith('item:')) {
+              const it = state.items.find(i => i.id === currentProfileTargetKey.slice(5));
+              if (it) it.profileId = pid;
+              showToast(pid ? 'ผูกโปรไฟล์กับรายการแล้ว' : 'ยกเลิกการผูกโปรไฟล์แล้ว');
+            } else {
+              state.targetProfiles[currentProfileTargetKey] = pid;
+              showToast(pid ? 'ผูกโปรไฟล์กับหัวข้อแล้ว' : 'ยกเลิกการผูกโปรไฟล์แล้ว');
+            }
+            saveState();
+            closeProfileModal();
+            render();
+          });
+        });
+        bindTtsAndQuickButtons(listEl);
+      }
+
+      function openFileModal(targetKey, targetLabel) {
+        currentFileTargetKey = targetKey || 'global';
+        currentFileTargetLabel = targetLabel || 'ไฟล์ข้อมูลกลางของร้าน';
+        document.getElementById('fileModalTitle').textContent = `ไฟล์ข้อมูลแนบ (${getAttachmentCount(currentFileTargetKey)})`;
+        document.getElementById('fileModalSub').textContent = `หัวข้อ: ${currentFileTargetLabel}`;
+        updateStorageBars();
+        renderAttachedFilesList();
+        const modal = document.getElementById('fileModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function closeFileModal() {
+        const modal = document.getElementById('fileModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+
+      function addAttachmentRecord(record) {
+        if (!Array.isArray(state.attachments[currentFileTargetKey])) state.attachments[currentFileTargetKey] = [];
+        state.attachments[currentFileTargetKey].unshift(record);
+        saveState();
+        document.getElementById('fileModalTitle').textContent = `ไฟล์ข้อมูลแนบ (${getAttachmentCount(currentFileTargetKey)})`;
+        renderAttachedFilesList();
+        render();
+      }
+
+      function renderAttachedFilesList() {
+        const container = document.getElementById('attachedFilesList');
+        const list = state.attachments[currentFileTargetKey] || [];
+        if (list.length === 0) {
+          container.innerHTML = `<div class="text-xs text-slate-500 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">ยังไม่มีไฟล์แนบในหัวข้อนี้</div>`;
+          return;
+        }
+        container.innerHTML = list.map((f, idx) => {
+          const isImg = f.type && f.type.startsWith('image/') && f.dataUrl;
+          const isText = f.textPreview && f.textPreview.length > 0;
+          const isLink = Boolean(f.url);
+          return `
+            <div class="p-2.5 rounded-xl border border-slate-200 bg-white flex items-center gap-2.5">
+              ${isImg ? `<img src="${escapeHtml(f.dataUrl)}" alt="${escapeHtml(f.name)}" class="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0" />` : `<div class="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-base shrink-0">${isLink ? '🔗' : '📄'}</div>`}
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(f.name)}</div>
+                <div class="text-[11px] text-slate-500 truncate">${escapeHtml(f.sizeLabel || (isLink ? f.url : ''))} • ${escapeHtml(f.addedAt || '')}</div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                ${(isImg || isText) ? `<button type="button" data-preview-idx="${idx}" class="px-2 h-7 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-semibold">ดู</button>` : ''}
+                ${isLink ? `<a href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer" class="px-2 h-7 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-semibold inline-flex items-center">เปิด</a>` : ''}
+                ${isText ? `<button type="button" data-import-idx="${idx}" class="px-2 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-semibold">นำเข้า</button>` : ''}
+                <button type="button" data-del-file-idx="${idx}" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs flex items-center justify-center">✕</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        container.querySelectorAll('[data-del-file-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.attachments[currentFileTargetKey].splice(parseInt(btn.dataset.delFileIdx, 10), 1);
+            saveState();
+            document.getElementById('fileModalTitle').textContent = `ไฟล์ข้อมูลแนบ (${getAttachmentCount(currentFileTargetKey)})`;
+            renderAttachedFilesList();
+            render();
+            showToast('ลบไฟล์แนบแล้ว', 'info');
+          });
+        });
+
+        container.querySelectorAll('[data-preview-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const f = state.attachments[currentFileTargetKey][parseInt(btn.dataset.previewIdx, 10)];
+            if (!f) return;
+            document.getElementById('previewTitle').textContent = f.name;
+            const body = document.getElementById('previewBody');
+            if (f.type && f.type.startsWith('image/') && f.dataUrl) {
+              body.innerHTML = `<img src="${escapeHtml(f.dataUrl)}" alt="${escapeHtml(f.name)}" class="max-w-full h-auto mx-auto rounded-xl shadow" />`;
+            } else {
+              body.innerHTML = `<pre class="text-xs text-slate-800 whitespace-pre-wrap break-words font-mono bg-white p-3 rounded-xl border border-slate-200">${escapeHtml(f.textPreview || '')}</pre>`;
+            }
+            const pm = document.getElementById('previewModal');
+            pm.classList.remove('hidden');
+            pm.classList.add('flex');
+          });
+        });
+
+        container.querySelectorAll('[data-import-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const f = state.attachments[currentFileTargetKey][parseInt(btn.dataset.importIdx, 10)];
+            if (!f || !f.textPreview) return;
+            const lines = f.textPreview.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(0, 20);
+            lines.forEach(line => {
+              state.items.unshift({
+                id: 'imp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+                tab: state.activeTab === 'profitChart' || state.activeTab === 'qrPromptPay' ? 'dec5' : state.activeTab,
+                section: `นำเข้าจากไฟล์: ${f.name}`,
+                title: line.slice(0, 120),
+                detail: 'นำเข้าจากไฟล์แนบ',
+                amount: 0,
+                statusText: 'นำเข้า',
+                checked: false,
+                custom: true,
+                profileId: state.activeProfileId,
+                cols: {}
+              });
+            });
+            saveState();
+            closeFileModal();
+            render();
+            showToast(`นำเข้า ${lines.length} รายการจากไฟล์แล้ว`);
+          });
+        });
+      }
+
+      function openColumnModal() {
+        renderColumnList();
+        const modal = document.getElementById('columnModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function closeColumnModal() {
+        const modal = document.getElementById('columnModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+
+      function renderColumnList() {
+        const container = document.getElementById('columnListContainer');
+        container.innerHTML = state.columns.map(c => `
+          <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50">
+            <label class="flex items-center gap-2 flex-1 min-w-0 cursor-pointer">
+              <input type="checkbox" data-col-toggle="${escapeHtml(c.id)}" ${c.enabled ? 'checked' : ''} class="w-4 h-4 accent-emerald-600 rounded" />
+              <span class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(c.label)}</span>
+            </label>
+            ${!c.builtIn ? `<button type="button" data-col-delete="${escapeHtml(c.id)}" class="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 text-xs flex items-center justify-center">✕</button>` : ''}
+          </div>
+        `).join('');
+        container.querySelectorAll('[data-col-toggle]').forEach(cb => {
+          cb.addEventListener('change', () => {
+            const col = state.columns.find(c => c.id === cb.dataset.colToggle);
+            if (col) col.enabled = cb.checked;
+            saveState();
+            render();
+          });
+        });
+        container.querySelectorAll('[data-col-delete]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.columns = state.columns.filter(c => c.id !== btn.dataset.colDelete);
+            saveState();
+            renderColumnList();
+            render();
+            showToast('ลบคอลัมน์แล้ว', 'info');
+          });
+        });
+      }
+
+      // -------------------- Event Bindings --------------------
+      function bindTtsAndQuickButtons(root) {
+        root.querySelectorAll('[data-tts-text]').forEach(btn => {
+          if (btn.dataset.ttsBound) return;
+          btn.dataset.ttsBound = '1';
+          btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            speakText(btn.dataset.ttsText, btn);
+          });
+        });
+        root.querySelectorAll('[data-open-file]').forEach(btn => {
+          if (btn.dataset.fileBound) return;
+          btn.dataset.fileBound = '1';
+          btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openFileModal(btn.dataset.openFile, btn.dataset.fileLabel);
+          });
+        });
+        root.querySelectorAll('[data-open-profile]').forEach(btn => {
+          if (btn.dataset.profBound) return;
+          btn.dataset.profBound = '1';
+          btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openProfileModal(btn.dataset.openProfile, btn.dataset.profLabel);
+          });
+        });
+      }
+
+      function applyLiveSliderUI(key) {
+        const { prod, base, inQty, outQty, remaining, saleValue, stockValue } = getStockSliderData(key);
+        const isNeg = remaining < 0;
+        const remColor = isNeg ? 'text-rose-600' : remaining === 0 ? 'text-amber-600' : 'text-emerald-700';
+        const remBgCls = isNeg ? 'bg-rose-50 border-rose-200' : remaining === 0 ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200';
+        const inEl = document.getElementById('sliderInVal');
+        const outEl = document.getElementById('sliderOutVal');
+        const formulaEl = document.getElementById('stockFormulaText');
+        const liveEl = document.getElementById('stockLiveRemaining');
+        const cardEl = document.getElementById('stockRemainingCard');
+        const cardValEl = document.getElementById('stockRemainingCardVal');
+        const warnEl = document.getElementById('stockNegativeWarn');
+        const saleEl = document.getElementById('stockSaleValue');
+        const totalEl = document.getElementById('stockTotalValue');
+        const ttsBtn = document.getElementById('ttsStockBalanceBtn');
+
+        if (inEl) inEl.textContent = `+${inQty}`;
+        if (outEl) outEl.textContent = `−${outQty}`;
+        if (formulaEl) formulaEl.innerHTML = `สูตรคำนวณ: <span class="font-semibold text-slate-700">ยอดยกมา (${base}) + นำเข้า (${inQty}) − นำออก (${outQty})</span>`;
+        if (liveEl) {
+          liveEl.className = `text-xl font-extrabold ${remColor}`;
+          liveEl.innerHTML = `${remaining} <span class="text-xs font-semibold">${escapeHtml(prod.unit)}</span>`;
+        }
+        if (cardEl) cardEl.className = `rounded-xl border ${remBgCls} p-3 flex flex-col justify-center transition-colors`;
+        if (cardValEl) {
+          cardValEl.className = `text-base font-extrabold ${remColor}`;
+          cardValEl.textContent = `${remaining} ${prod.unit}`;
+        }
+        if (warnEl) warnEl.classList.toggle('hidden', !isNeg);
+        if (saleEl) saleEl.textContent = `${formatBaht(saleValue)} ฿`;
+        if (totalEl) totalEl.textContent = `${formatBaht(stockValue)} ฿`;
+        if (ttsBtn) ttsBtn.dataset.ttsText = `สินค้า ${prod.name} ยอดยกมา ${base} ${prod.unit} นำเข้าเพิ่ม ${inQty} ${prod.unit} นำออกลด ${outQty} ${prod.unit} คงเหลือสุทธิ ${remaining} ${prod.unit} มูลค่านำออก ${saleValue} บาท มูลค่าสต็อกคงเหลือ ${stockValue} บาท`;
+      }
+
+      function bindStockSliderEvents() {
+        document.querySelectorAll('[data-select-stock-prod]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.selectedStockProduct = btn.dataset.selectStockProd;
+            saveState();
+            render();
+          });
+        });
+
+        const rangeIn = document.getElementById('stockRangeIn');
+        const rangeOut = document.getElementById('stockRangeOut');
+        if (rangeIn) {
+          rangeIn.addEventListener('input', () => {
+            const key = state.selectedStockProduct;
+            if (!state.stockSliders[key]) state.stockSliders[key] = { inQty: 0, outQty: 0 };
+            state.stockSliders[key].inQty = Number(rangeIn.value);
+            applyLiveSliderUI(key);
+          });
+          rangeIn.addEventListener('change', () => saveState());
+        }
+        if (rangeOut) {
+          rangeOut.addEventListener('input', () => {
+            const key = state.selectedStockProduct;
+            if (!state.stockSliders[key]) state.stockSliders[key] = { inQty: 0, outQty: 0 };
+            state.stockSliders[key].outQty = Number(rangeOut.value);
+            applyLiveSliderUI(key);
+          });
+          rangeOut.addEventListener('change', () => saveState());
+        }
+
+        document.querySelectorAll('[data-slider-step]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const key = state.selectedStockProduct;
+            if (!state.stockSliders[key]) state.stockSliders[key] = { inQty: 0, outQty: 0 };
+            const field = btn.dataset.sliderStep === 'in' ? 'inQty' : 'outQty';
+            state.stockSliders[key][field] = Math.max(0, Math.min(100, Number(state.stockSliders[key][field] || 0) + Number(btn.dataset.delta || 0)));
+            saveState();
+            render();
+          });
+        });
+
+        const resetSliderBtn = document.getElementById('resetStockSliderBtn');
+        if (resetSliderBtn) {
+          resetSliderBtn.addEventListener('click', () => {
+            state.stockSliders[state.selectedStockProduct] = { inQty: 0, outQty: 0 };
+            saveState();
+            render();
+            showToast('รีเซ็ตแถบเลื่อนเป็น 0 แล้ว', 'info');
+          });
+        }
+
+        const commitBtn = document.getElementById('commitStockSliderBtn');
+        if (commitBtn) {
+          commitBtn.addEventListener('click', () => {
+            const { prod, base, inQty, outQty, remaining, saleValue } = getStockSliderData(state.selectedStockProduct);
+            if (inQty === 0 && outQty === 0) {
+              showToast('กรุณาเลื่อนปรับค่านำเข้าหรือนำออกก่อนบันทึก', 'info');
+              return;
+            }
+            const nowStr = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+            state.stockBalances[prod.key] = remaining;
+            if (outQty > 0) {
+              state.dailyQty[prod.key] = Math.max(0, Number(state.dailyQty[prod.key] || 0)) + outQty;
+              upsertTodayPnl(saleValue, 0, `ขาย ${prod.name} ${outQty} ${prod.unit}`);
+            }
+            state.stockSliders[prod.key] = { inQty: 0, outQty: 0 };
+
+            state.items.unshift({
+              id: 'stk-' + Date.now(),
+              tab: 'template',
+              section: 'ประวัติปรับสต็อกล่าสุด (จากแถบเลื่อนนำเข้า / นำออก)',
+              title: `${prod.name}: ยกมา ${base} + นำเข้า ${inQty} − นำออก ${outQty} = คงเหลือ ${remaining} ${prod.unit}`,
+              detail: `บันทึกเวลา ${nowStr} น. • มูลค่านำออก ${formatBaht(saleValue)} บาท (อัปเดตลงกราฟแล้ว)`,
+              amount: saleValue,
+              statusText: outQty > inQty ? 'นำออก' : 'นำเข้า',
+              checked: true,
+              custom: true,
+              profileId: state.activeProfileId,
+              cols: {}
+            });
+
+            saveState();
+            render();
+            showToast(`บันทึกสต็อก ${prod.name} คงเหลือ ${remaining} ${prod.unit} และอัปเดตกราฟแล้ว`);
+            if (state.autoRead) speakText(`บันทึกสต็อก ${prod.name} คงเหลือ ${remaining} ${prod.unit}`);
+          });
+        }
+      }
+
+      function bindDynamicEvents() {
+        bindTtsAndQuickButtons(document);
+        bindStockSliderEvents();
+
+        // ปุ่ม QR เฉพาะรายการ
+        document.querySelectorAll('[data-item-qr]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openFullQrModal(Number(btn.dataset.itemQr || 0), btn.dataset.itemQrNote || 'ชำระเงินร้านวัยรุ่นสร้างตัว');
+          });
+        });
+
+        // ปุ่มสลับโหมดกราฟ
+        document.querySelectorAll('[data-chart-mode]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.pnlChartMode = btn.dataset.chartMode;
+            saveState();
+            render();
+          });
+        });
+
+        const addPnlForm = document.getElementById('addPnlForm');
+        if (addPnlForm) {
+          addPnlForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const label = document.getElementById('pnlLabelInput').value.trim();
+            if (!label) return;
+            const rev = Math.max(0, Number(document.getElementById('pnlRevInput').value || 0));
+            const exp = Math.max(0, Number(document.getElementById('pnlExpInput').value || 0));
+            state.pnlEntries.push({ id: 'pnl-' + Date.now(), label, revenue: rev, expense: exp, note: 'เพิ่มเอง' });
+            saveState();
+            render();
+            showToast(`เพิ่มข้อมูลวันที่ "${label}" ลงกราฟแล้ว`);
+          });
+        }
+
+        document.querySelectorAll('[data-del-pnl]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.pnlEntries.splice(parseInt(btn.dataset.delPnl, 10), 1);
+            saveState();
+            render();
+            showToast('ลบข้อมูลออกจากกราฟแล้ว', 'info');
+          });
+        });
+
+        // PromptPay Tab Controls
+        const ppTarget = document.getElementById('ppTargetInput');
+        const ppAmount = document.getElementById('ppAmountInput');
+        const ppNote = document.getElementById('ppNoteInput');
+        if (ppTarget) {
+          ppTarget.addEventListener('input', () => {
+            state.promptPay.target = ppTarget.value.trim();
+            saveState();
+            refreshPromptPayPreview();
+          });
+        }
+        if (ppAmount) {
+          ppAmount.addEventListener('input', () => {
+            state.promptPay.amount = Math.max(0, Number(ppAmount.value || 0));
+            saveState();
+            refreshPromptPayPreview();
+          });
+        }
+        if (ppNote) {
+          ppNote.addEventListener('input', () => {
+            state.promptPay.note = ppNote.value;
+            saveState();
+            refreshPromptPayPreview();
+          });
+        }
+        const pullToday = document.getElementById('pullTodaySalesQrBtn');
+        if (pullToday) {
+          pullToday.addEventListener('click', () => {
+            const total = DAILY_PRODUCTS.reduce((sum, p) => sum + (Math.max(0, Number(state.dailyQty[p.key] || 0)) * p.price), 0);
+            state.promptPay.amount = total;
+            state.promptPay.note = 'ยอดขายหน้าร้านวันนี้';
+            saveState();
+            render();
+          });
+        }
+        const pullDebts = document.getElementById('pullDebtsQrBtn');
+        if (pullDebts) {
+          pullDebts.addEventListener('click', () => {
+            const sum = state.items.filter(i => i.tab === 'debts' && !i.checked).reduce((s, i) => s + Number(i.amount || 0), 0);
+            state.promptPay.amount = sum;
+            state.promptPay.note = 'ยอดค้างชำระรวม';
+            saveState();
+            render();
+          });
+        }
+        const pullBill5 = document.getElementById('pullBill5QrBtn');
+        if (pullBill5) {
+          pullBill5.addEventListener('click', () => {
+            state.promptPay.amount = 2890;
+            state.promptPay.note = 'ยอดขายตามบิล 5 ธ.ค. 69';
+            saveState();
+            render();
+          });
+        }
+        const openFullQrBtn = document.getElementById('openFullQrBtn');
+        if (openFullQrBtn) {
+          openFullQrBtn.addEventListener('click', () => openFullQrModal());
+        }
+        const downloadQrBtn = document.getElementById('downloadQrBtn');
+        if (downloadQrBtn) {
+          downloadQrBtn.addEventListener('click', () => {
+            const wrap = document.getElementById('qrCanvasWrap');
+            const canvas = wrap ? wrap.querySelector('canvas') : null;
+            const img = wrap ? wrap.querySelector('img') : null;
+            let dataUrl = '';
+            if (canvas) dataUrl = canvas.toDataURL('image/png');
+            else if (img) dataUrl = img.src;
+            if (!dataUrl) {
+              showToast('ยังไม่มีรูป QR Code ให้บันทึก', 'error');
+              return;
+            }
+            const a = document.createElement('a');
+            a.href = dataUrl;
+            a.download = `PromptPay_${state.promptPay.amount || 0}baht.png`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            showToast('บันทึกรูป QR Code เรียบร้อยแล้ว');
+          });
+        }
+        const ttsQrBtn = document.getElementById('ttsQrBtn');
+        if (ttsQrBtn) {
+          ttsQrBtn.addEventListener('click', (e) => {
+            const amt = Number(state.promptPay.amount || 0);
+            speakText(amt > 0 ? `ยอดชำระเงินผ่านพร้อมเพย์ ${amt} บาท ขอบคุณครับ` : 'กรุณาสแกนคิวอาร์โค้ดพร้อมเพย์ และระบุยอดเงินที่ต้องการชำระครับ', e.currentTarget);
+          });
+        }
+
+        const openQrTodayCalcBtn = document.getElementById('openQrTodayCalcBtn');
+        if (openQrTodayCalcBtn) {
+          openQrTodayCalcBtn.addEventListener('click', () => {
+            const total = DAILY_PRODUCTS.reduce((sum, p) => sum + (Math.max(0, Number(state.dailyQty[p.key] || 0)) * p.price), 0);
+            openFullQrModal(total, 'ยอดขายหน้าร้านวันนี้');
+          });
+        }
+
+        document.querySelectorAll('[data-open-col-quick]').forEach(btn => btn.addEventListener('click', openColumnModal));
+
+        document.querySelectorAll('[data-toggle-id]').forEach(cb => {
+          cb.addEventListener('change', () => {
+            const target = state.items.find(i => i.id === cb.dataset.toggleId);
+            if (target) {
+              target.checked = cb.checked;
+              saveState();
+              if (state.autoRead) speakText(`${target.title} ${cb.checked ? 'เช็กเรียบร้อยแล้ว' : 'ยกเลิกการเช็ก'}`);
+              render();
+            }
+          });
+        });
+
+        document.querySelectorAll('[data-col-item]').forEach(inp => {
+          inp.addEventListener('change', () => {
+            const it = state.items.find(i => i.id === inp.dataset.colItem);
+            if (it) {
+              if (!it.cols) it.cols = {};
+              it.cols[inp.dataset.colId] = inp.value;
+              saveState();
+              showToast('บันทึกข้อมูลคอลัมน์แล้ว', 'info');
+            }
+          });
+        });
+
+        document.querySelectorAll('[data-delete-id]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            state.items = state.items.filter(i => i.id !== btn.dataset.deleteId);
+            saveState();
+            render();
+            showToast('ลบรายการเรียบร้อยแล้ว', 'info');
+          });
+        });
+
+        document.querySelectorAll('[data-qty-action]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const key = btn.dataset.product;
+            const cur = Math.max(0, Number(state.dailyQty[key] || 0));
+            state.dailyQty[key] = btn.dataset.qtyAction === 'inc' ? cur + 1 : Math.max(0, cur - 1);
+            saveState();
+            render();
+          });
+        });
+
+        document.querySelectorAll('[data-qty-input]').forEach(input => {
+          input.addEventListener('change', () => {
+            const val = parseInt(input.value, 10);
+            state.dailyQty[input.dataset.qtyInput] = Number.isNaN(val) || val < 0 ? 0 : val;
+            saveState();
+            render();
+          });
+        });
+
+        const resetCalcBtn = document.getElementById('resetCalcBtn');
+        if (resetCalcBtn) {
+          resetCalcBtn.addEventListener('click', () => {
+            state.dailyQty = {};
+            saveState();
+            render();
+            showToast('ล้างตัวเลขยอดขายประจำวันแล้ว', 'info');
+          });
+        }
+      }
+
+      // -------------------- Actions (LINE / CSV / JSON Backup & Restore) --------------------
+      function copySummaryForLine() {
+        const total = state.items.length;
+        const done = state.items.filter(i => i.checked).length;
+        const debtUnchecked = state.items.filter(i => i.tab === 'debts' && !i.checked);
+        const debtSum = debtUnchecked.reduce((s, i) => s + Number(i.amount || 0), 0);
+        const calcTotal = DAILY_PRODUCTS.reduce((sum, p) => sum + (Math.max(0, Number(state.dailyQty[p.key] || 0)) * p.price), 0);
+        const activeProf = getProfileById(state.activeProfileId);
+        const lines = [
+          'สรุปเช็คลิสต์รายการขาย — ร้านวัยรุ่นสร้างตัว (v6)',
+          `โปรไฟล์ผู้บันทึก: ${activeProf ? activeProf.name : '-'}`,
+          `ความคืบหน้ารวม: ${done}/${total} รายการ`,
+          '• ยอดขายตามบิล 5 ธ.ค. 69: 2,890 บาท (กำไรสุทธิ 2,790 บาท)',
+          '• ยอดชุดผสมน้ำ 8–9 ธ.ค.: 770 บาท (สุทธิ 635 บาท)',
+          `• ลูกค้าค้างชำระคงเหลือ: ${debtUnchecked.length} รายการ (${formatBaht(debtSum)} บาท)`
+        ];
+        if (calcTotal > 0) lines.push(`• ยอดขายประจำวัน: ${formatBaht(calcTotal)} บาท`);
+        const text = lines.join('\n');
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('คัดลอกสรุปส่ง LINE เรียบร้อยแล้ว');
+        } catch (err) {
+          showToast('ไม่สามารถคัดลอกได้', 'error');
+        }
+        ta.remove();
+      }
+
+      function exportCsv() {
+        const customCols = state.columns.filter(c => !c.builtIn);
+        const header = ['หมวดหมู่', 'ส่วนงาน', 'ชื่อรายการ', 'รายละเอียด', 'จำนวนเงิน (บาท)', 'สถานะ', 'เช็กแล้ว', 'โปรไฟล์', ...customCols.map(c => c.label)];
+        const rows = state.items.map(i => {
+          const prof = getProfileById(i.profileId);
+          return [i.tab, i.section, i.title, i.detail, i.amount || 0, i.statusText, i.checked ? 'ใช่' : 'ยังไม่เช็ก', prof ? prof.name : '', ...customCols.map(c => (i.cols && i.cols[c.id]) ? i.cols[c.id] : '')];
+        });
+        const csvLines = [header, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+        const blob = new Blob(['\uFEFF' + csvLines], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'เช็คลิสต์รายการขาย_ร้านวัยรุ่นสร้างตัว_v6.csv';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast('ส่งออกไฟล์ CSV เรียบร้อยแล้ว');
+      }
+
+      function backupJson() {
+        const payload = JSON.stringify(state, null, 2);
+        const blob = new Blob([payload], { type: 'application/json;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `สำรองข้อมูล_ร้านวัยรุ่นสร้างตัว_${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast('สำรองข้อมูลไฟล์ JSON เรียบร้อยแล้ว');
+      }
+
+      function openConfirm(title, message, onOk) {
+        document.getElementById('confirmTitle').textContent = title;
+        document.getElementById('confirmMessage').textContent = message;
+        pendingConfirmAction = onOk;
+        const modal = document.getElementById('confirmModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function closeConfirm() {
+        const modal = document.getElementById('confirmModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        pendingConfirmAction = null;
+      }
+
+      function openAddModal() {
+        document.getElementById('newTab').value = (state.activeTab === 'profitChart' || state.activeTab === 'qrPromptPay') ? 'dec5' : state.activeTab;
+        const profSel = document.getElementById('newProfileSelect');
+        profSel.innerHTML = `<option value="">-- ไม่ผูกโปรไฟล์ --</option>` + state.profiles.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === state.activeProfileId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('');
+        const modal = document.getElementById('addModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        document.getElementById('newTitle').focus();
+      }
+
+      function closeAddModal() {
+        const modal = document.getElementById('addModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        document.getElementById('addItemForm').reset();
+      }
+
+      // -------------------- Wire Static Listeners --------------------
+      document.getElementById('quickSliderBtn').addEventListener('click', () => {
+        state.activeTab = 'template';
+        saveState();
+        render();
+        setTimeout(() => {
+          const el = document.getElementById('stockSliderSection');
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 60);
+      });
+
+      document.getElementById('quickQrBtn').addEventListener('click', () => {
+        state.activeTab = 'qrPromptPay';
+        saveState();
+        render();
+      });
+
+      document.getElementById('closeFullQrBtn').addEventListener('click', () => {
+        const modal = document.getElementById('fullQrModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      });
+
+      document.getElementById('fullQrTtsBtn').addEventListener('click', (e) => {
+        const amt = Number(state.promptPay.amount || 0);
+        speakText(amt > 0 ? `ยอดชำระเงินผ่านพร้อมเพย์ ${amt} บาท ขอบคุณครับ` : 'กรุณาสแกนคิวอาร์โค้ดพร้อมเพย์ และระบุยอดเงินที่ต้องการชำระครับ', e.currentTarget);
+      });
+
+      document.getElementById('headerTtsBtn').addEventListener('click', (e) => {
+        speakText('แอปเช็คลิสต์รายการขาย ร้านวัยรุ่นสร้างตัว เวอร์ชัน 6 หน้าดินทองรีสอร์ท อำเภอนาทวี จังหวัดสงขลา ผู้ดูแล นายฮะซัล หลงสลำ หรือ ช่างซัน รหัส ทีอาร์ศูนย์ศูนย์หนึ่ง', e.currentTarget);
+      });
+      document.getElementById('readAllTabBtn').addEventListener('click', readAllInCurrentTab);
+      document.getElementById('stopTtsBtn').addEventListener('click', () => {
+        stopSpeech();
+        showToast('หยุดการอ่านออกเสียงแล้ว', 'info');
+      });
+      document.getElementById('ttsRateSelect').addEventListener('change', (e) => {
+        state.ttsRate = Number(e.target.value || 1.0);
+        saveState();
+      });
+      document.getElementById('ttsVoiceSelect').addEventListener('change', (e) => {
+        state.ttsVoiceURI = e.target.value;
+        saveState();
+      });
+      document.getElementById('autoReadToggle').addEventListener('change', (e) => {
+        state.autoRead = e.target.checked;
+        saveState();
+      });
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeTab = btn.dataset.tab;
+          saveState();
+          render();
+        });
+      });
+
+      document.querySelectorAll('[data-tts-tab]').forEach(btn => {
+        btn.addEventListener('click', () => speakText(TAB_LABELS[btn.dataset.ttsTab] || btn.dataset.ttsTab, btn));
+      });
+
+      document.getElementById('manageProfileBtn').addEventListener('click', () => openProfileModal(null, ''));
+      document.getElementById('closeProfileModalBtn').addEventListener('click', closeProfileModal);
+
+      document.getElementById('addProfileForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = document.getElementById('profName').value.trim();
+        if (!name) return;
+        const role = document.getElementById('profRole').value;
+        const note = document.getElementById('profNote').value.trim();
+        const color = document.getElementById('profColor').value;
+        const fileInput = document.getElementById('profAvatarFile');
+        const compress = document.getElementById('compressProfImgToggle').checked;
+        const file = fileInput.files && fileInput.files[0];
+
+        let avatarDataUrl = '';
+        if (file && file.type.startsWith('image/')) {
+          if (compress) {
+            avatarDataUrl = await compressImageFile(file, 320, 0.72);
+          } else {
+            avatarDataUrl = await new Promise((res) => {
+              const r = new FileReader();
+              r.onload = () => res(r.result);
+              r.onerror = () => res('');
+              r.readAsDataURL(file);
+            });
+          }
+        }
+        const newProf = { id: 'prof-' + Date.now(), name, role, note, color, avatar: avatarDataUrl };
+        state.profiles.push(newProf);
+        if (!currentProfileTargetKey) state.activeProfileId = newProf.id;
+        saveState();
+        document.getElementById('addProfileForm').reset();
+        renderProfileList();
+        render();
+        showToast(`เพิ่มโปรไฟล์ "${name}" แล้ว`);
+      });
+
+      document.getElementById('globalFilesBtn').addEventListener('click', () => openFileModal('global', 'ไฟล์ข้อมูลกลางของร้าน'));
+      document.getElementById('closeFileModalBtn').addEventListener('click', closeFileModal);
+
+      document.getElementById('attachFileInput').addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        const compress = document.getElementById('compressAttachImgToggle').checked;
+        const addedAt = new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
+        for (const file of files) {
+          const sizeLabel = file.size > 1024 * 1024 ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+          if (file.type.startsWith('image/')) {
+            const dataUrl = compress ? await compressImageFile(file, 800, 0.72) : await new Promise((res) => {
+              const r = new FileReader();
+              r.onload = () => res(r.result);
+              r.readAsDataURL(file);
+            });
+            addAttachmentRecord({ name: file.name, type: compress ? 'image/jpeg' : file.type, sizeLabel: compress ? `${sizeLabel} (บีบอัดแล้ว)` : sizeLabel, addedAt, dataUrl });
+          } else if (/\.(csv|json|txt|md)$/i.test(file.name) && file.size <= 500 * 1024) {
+            const textPreview = await new Promise((res) => {
+              const r = new FileReader();
+              r.onload = () => res(String(r.result || '').slice(0, 8000));
+              r.readAsText(file, 'utf-8');
+            });
+            addAttachmentRecord({ name: file.name, type: file.type || 'text/plain', sizeLabel, addedAt, textPreview });
+          } else {
+            addAttachmentRecord({ name: file.name, type: file.type || 'application/octet-stream', sizeLabel, addedAt });
+          }
+        }
+        e.target.value = '';
+        showToast(`แนบไฟล์ข้อมูล ${files.length} ไฟล์เรียบร้อยแล้ว`);
+      });
+
+      document.getElementById('addLinkFileForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('linkFileName').value.trim();
+        const url = document.getElementById('linkFileUrl').value.trim();
+        if (!name || !url) return;
+        const addedAt = new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
+        addAttachmentRecord({ name, url, type: 'link', sizeLabel: 'ลิงก์ภายนอก', addedAt });
+        document.getElementById('addLinkFileForm').reset();
+        showToast('เพิ่มลิงก์ไฟล์ข้อมูลแล้ว');
+      });
+
+      document.getElementById('closePreviewBtn').addEventListener('click', () => {
+        const pm = document.getElementById('previewModal');
+        pm.classList.add('hidden');
+        pm.classList.remove('flex');
+      });
+
+      document.getElementById('openColumnModalBtn').addEventListener('click', openColumnModal);
+      document.getElementById('closeColumnModalBtn').addEventListener('click', closeColumnModal);
+      document.getElementById('addColumnForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const label = document.getElementById('newColumnName').value.trim();
+        if (!label) return;
+        state.columns.push({ id: 'col-' + Date.now(), label, enabled: true, builtIn: false });
+        saveState();
+        document.getElementById('addColumnForm').reset();
+        renderColumnList();
+        render();
+        showToast(`เพิ่มคอลัมน์ "${label}" เรียบร้อยแล้ว`);
+      });
+
+      document.getElementById('searchInput').addEventListener('input', (e) => {
+        state.search = e.target.value;
+        render();
+      });
+      document.getElementById('statusFilter').addEventListener('change', (e) => {
+        state.statusFilter = e.target.value;
+        render();
+      });
+
+      document.getElementById('checkAllTabBtn').addEventListener('click', () => {
+        const targets = getFilteredItemsForTab(state.activeTab);
+        targets.forEach(i => { i.checked = true; });
+        saveState();
+        render();
+        showToast(`ติ๊กเสร็จทั้งหมด ${targets.length} รายการ`);
+      });
+      document.getElementById('uncheckAllTabBtn').addEventListener('click', () => {
+        const targets = getFilteredItemsForTab(state.activeTab);
+        targets.forEach(i => { i.checked = false; });
+        saveState();
+        render();
+        showToast(`ล้างการติ๊ก ${targets.length} รายการ`, 'info');
+      });
+
+      document.getElementById('copyLineBtn').addEventListener('click', copySummaryForLine);
+      document.getElementById('printBtn').addEventListener('click', () => window.print());
+      document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
+      document.getElementById('backupJsonBtn').addEventListener('click', backupJson);
+
+      document.getElementById('restoreJsonInput').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || '{}'));
+            if (!Array.isArray(parsed.items)) throw new Error('invalid');
+            state = Object.assign(state, parsed);
+            saveState();
+            render();
+            showToast('กู้คืนข้อมูลจากไฟล์ JSON เรียบร้อยแล้ว');
+          } catch (err) {
+            showToast('ไฟล์ JSON ไม่ถูกต้อง', 'error');
+          }
+        };
+        reader.readAsText(file, 'utf-8');
+        e.target.value = '';
+      });
+
+      document.getElementById('openAddModalBtn').addEventListener('click', openAddModal);
+      document.getElementById('closeAddModalBtn').addEventListener('click', closeAddModal);
+      document.getElementById('cancelAddBtn').addEventListener('click', closeAddModal);
+
+      document.getElementById('addItemForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = document.getElementById('newTitle').value.trim();
+        if (!title) return;
+        const detail = document.getElementById('newDetail').value.trim();
+        const amount = Math.max(0, Number(document.getElementById('newAmount').value || 0));
+        const tab = document.getElementById('newTab').value;
+        const profileId = document.getElementById('newProfileSelect').value;
+        state.items.unshift({
+          id: 'custom-' + Date.now(),
+          tab,
+          section: 'รายการที่เพิ่มเอง',
+          title,
+          detail,
+          amount,
+          statusText: 'เพิ่มเอง',
+          checked: false,
+          custom: true,
+          profileId,
+          cols: {}
+        });
+        state.activeTab = tab;
+        saveState();
+        closeAddModal();
+        render();
+        showToast('เพิ่มรายการใหม่แล้ว');
+      });
+
+      document.getElementById('resetDataBtn').addEventListener('click', () => {
+        openConfirm(
+          'รีเซ็ตข้อมูลกลับค่าเริ่มต้น?',
+          'การติ๊ก โปรไฟล์ที่เพิ่ม ไฟล์แนบ กราฟที่เพิ่ม และสต็อกที่ปรับไว้จะถูกล้าง แล้วดึงข้อมูลตั้งต้นกลับมาใหม่',
+          () => {
+            resetDefaultsInMemory();
+            saveState();
+            render();
+            showToast('รีเซ็ตข้อมูลเป็นค่าเริ่มต้นเรียบร้อยแล้ว');
+          }
+        );
+      });
+
+      document.getElementById('confirmCancelBtn').addEventListener('click', closeConfirm);
+      document.getElementById('confirmOkBtn').addEventListener('click', () => {
+        const fn = pendingConfirmAction;
+        closeConfirm();
+        if (fn) fn();
+      });
+
+      // Init
+      loadState();
+      document.getElementById('ttsRateSelect').value = String(Number(state.ttsRate || 1));
+      document.getElementById('autoReadToggle').checked = Boolean(state.autoRead);
+      populateVoices();
+      if ('speechSynthesis' in window && typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
+        window.speechSynthesis.onvoiceschanged = populateVoices;
+      }
+      render();
+    })();
+  </script>
+</body>
